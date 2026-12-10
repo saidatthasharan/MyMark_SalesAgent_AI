@@ -1,53 +1,41 @@
-# MyMark Sales Agent AI
+# MyMark Conversation Intelligence
 
-**Product Family:** MyMark SalesOps IQ  
+**Category:** Enterprise Post-Interaction Intelligence, Evidence & Workflow Orchestration  
 **Company:** MyMark  
-**Version:** `0.9.0` (Release Candidate)  
-**Category:** AI-powered conversational sales automation and lead qualification.
+**Branch:** `feat/conversation-intelligence-mvp` (based on `origin/main` @ `d9f3113835360df4368ac39cf6a9232fa098da64`)  
+**Repository:** `https://github.com/saidatthasharan/MyMark_SalesAgent_AI` (kept unchanged)
 
-## Overview
-MyMark Sales Agent AI is an enterprise SaaS workspace for deploying, configuring, evaluating, and monitoring conversational AI sales qualification agents for India and global markets. It includes **MyMark Multilingual Intelligence (MMI)** supporting 6 primary languages (`English`, `Hindi`, `Telugu`, `Tamil`, `Kannada`, `Malayalam`) and 5 Indian code-mixed communication styles (`Hinglish`, `Tenglish`, `Tanglish`, `Kanglish`, `Manglish`) across native scripts and Romanised text. The initial personal-loan scenario operates strictly as a **simulated demonstration** with mandatory financial and customer data guardrails enforced both in model instructions and deterministic server-side validators.
+## Product Understanding
+MyMark Conversation Intelligence processes customer interactions **after** they have been completed by external AI voice callers, human telecallers, contact centre executives, or support representatives.
 
-## Modules
-1. **Overview** — Real computed conversation KPIs, system health verification, recent leads, quick actions, and operational activity log.
-2. **Live Agent** — Active Gemini-powered multilingual qualification workspace (plus an explicitly labeled Deterministic Demo toggle), optional Language Preference override (`Automatic` default), live MMI detection readout, structured language-independent lead extraction, intent/objection detection, human handoff, and conversation summarization.
-3. **Agent Configuration** — Persona identity, tone, 6 supported languages, conversation opening, qualification questions, knowledge sources, guardrails, and escalation rules.
-4. **Leads & Conversations** — Searchable, filterable lead directory with responsive mobile cards, disposition/follow-up management, and full multilingual conversation transcript inspection.
-5. **Evaluation Lab** — Multilingual scenario management (7 starter scenarios across all 6 languages & code-mixed patterns), live multi-turn Gemini simulation execution, per-language pass-rate rollups, rubric & guardrail pass/fail grading, and immutable evaluation reports.
-6. **Analytics** — Real-time computed metrics and interactive charts derived strictly from stored conversations and evaluation runs.
-7. **Integrations** — Server-side Gemini model connectivity test, Cloud Firestore health status, MMI engine status, and transparent roadmap listing planned MyMark ecosystem integrations (MyMark ERP, MyMark RevOps, MyMark ProcureIQ, MyMark SalesOps IQ — all clearly marked Planned / Not Connected).
-8. **Settings** — Workspace preferences, transcript retention configuration, security controls overview, and append-only audit trail.
+MyMark is **not** a calling agent and **not** a live customer chatbot. It receives completed interaction transcripts and metadata, understands multilingual/code-mixed Indian and English transcripts without overwriting original evidence, correlates authoritative CRM/ERP records using verified identifiers, evaluates approved and effective company policies, extracts 7 layers of structured intelligence with verified citations, routes to the owning department, orchestrates approval-gated workflow actions under 4-tier governance, and aggregates cohort-safe Customer Pulse insights.
 
-## Tech Stack
-- **Frontend:** React 19, TypeScript, Tailwind CSS v4, Lucide Icons, Recharts, Google Fonts (`Plus Jakarta Sans`, `DM Sans`, `IBM Plex Mono`, `Noto Sans` for Devanagari/Telugu/Tamil/Kannada/Malayalam)
-- **Backend:** Node.js + Express (`server.ts`) on port `3000`, plus Netlify Functions parity (`netlify.toml`, `netlify/functions/api.ts`)
-- **Multilingual & AI Engine:** `server/mmi.ts` + `server/guardrails.ts` + `@google/genai` (server-side only, default model `gemini-4-hydrogen`, optional `gemini-3.5-flash-lite`; voice-ready text-first architecture)
-- **Database & Auth:** Firebase Authentication (Google Sign-In) + Cloud Firestore with hardened security rules (`firestore.rules`)
-- **Testing:** Vitest (`npm test` — 28 automated tests) and ESLint Firestore Rules plugin (`npm run lint:rules`)
+## Controlled MVP Vertical Slice (Implemented)
+The operational vertical slice proves the complete Telugu-English personal-loan application-support journey:
+`Completed interaction ingestion → MMI v2 multilingual transcript understanding → Requirement & intent extraction → Evidence identification → Sandbox CRM/ERP verified-ID correlation → Approved company policy retrieval (skipping draft/expired) → Application Support routing (NOT Sales) → Tier 3 Proposed Action & human approval → Confirmed Sandbox CRM case creation (SBX-CASE-*) + idempotent duplicate prevention → Execution audit trail → Cohort-qualified Customer Pulse aggregation.`
 
-## Documentation
-- `PRD.md` — Product Requirements Document
-- `AGENT_BEHAVIOR_SPEC.md` — MMI multilingual behavior, guardrails & voice-ready specification
-- `SYSTEM_ARCHITECTURE.md` — Frontend, backend, MMI, and Firestore architecture
-- `DESIGN_SYSTEM.md` — Enterprise SaaS design tokens and component standards
-- `API_DOCUMENTATION.md` — `/api/*` endpoint specifications
-- `DATABASE_SCHEMA.md` & `firebase-blueprint.json` — Firestore collections and rules
-- `QA_REPORT.md` & `TEST_PLAN.md` — Test results, language-wise report, and Defect Register
-- `SECURITY_REVIEW.md` & `walkthrough.md` — Security controls and walkthrough
-- `DEPLOYMENT_GUIDE.md`, `RELEASE_NOTES.md`, `CHANGELOG.md` — Release and Netlify deployment guide
+## Modules (9)
+1. **Intelligence Overview** — Pipeline overview, KPIs, 1-click Telugu-English Application Support demo, recent records.
+2. **Interaction Inbox** — Completed transcript ingestion (structured or speaker-labelled text), idempotency key deduplication, sandbox presets, and status filters.
+3. **Interaction Intelligence** — Split immutable multilingual transcript viewer (Original / Redacted / Normalized), clickable evidence citations, Sandbox CRM/ERP correlation, approved vs skipped policy audit, and 7-layer structured intelligence.
+4. **Findings & Actions** — 4-tier governance queue (`Read-Only`, `Low-Risk`, `Approval-Required`, `Restricted`), human Approve/Reject, confirmed Sandbox CRM write-back, idempotent re-execution test, Tier 4 Restricted block verifier, and immutable execution ledger.
+5. **Customer Pulse** — Cohort-safe aggregate insights with sample size, denominator, minimum cohort threshold suppression/qualification, source coverage, and explicit limitations.
+6. **Policy & Knowledge** — Versioned policy library strictly enforcing `approvalStatus === 'approved'` and effective/expiry dates, with conflict detection and policy creation/approval controls.
+7. **CRM / ERP Integrations** — Clearly separated **MyMark Sandbox CRM** & **MyMark Sandbox ERP** (operational with demo records and health checks) vs **MyMark ERP**, **MyMark RevOps**, **MyMark ProcureIQ**, and **MyMark SalesOps IQ** (explicitly `Not Connected`).
+8. **Evaluation & QA** — Post-interaction QA benchmarks (Telugu-English routing, Hinglish ambiguous name-only triage, Billing restricted refund guard) explicitly separating automated test results from human QA review.
+9. **Settings & Audit** — Multi-tenant RBAC overview, Customer Pulse cohort threshold & retention configuration, domain-agnostic routing rules, and append-only audit trail.
 
 ## Scripts
 ```bash
 npm run dev        # Start full-stack Express + Vite server on port 3000
 npm run build      # Build production frontend bundle to dist/
-npm run start      # Run production server (set NODE_ENV=production)
 npm run lint       # Run TypeScript type check (tsc --noEmit)
 npm run lint:rules # Lint firestore.rules with @firebase/eslint-plugin-security-rules
-npm test           # Execute Vitest automated test suites (28 tests)
+npm test           # Execute Vitest automated test suites
 ```
 
-## Environment Variables
-Configure secrets via your deployment platform (never commit `.env` files):
-- `GEMINI_API_KEY` — Required server-side API key for live Gemini inference.
-- `APP_URL` — Hosting URL.
-- `PORT` — Server port (defaults to `3000`).
+## Security & Deployment Posture
+- Cryptographic Firebase ID token verification (RSA-SHA256) and strict tenant RBAC on `/api/ci/*`.
+- HMAC-SHA256 webhook signature verification (`crypto.timingSafeEqual`) with 5-minute timestamp window and replay cache on `/api/ci/webhooks/:provider`.
+- Sensitive data (OTP, PIN, passwords, PAN, Aadhaar, payment cards) redacted before AI processing while preserving immutable original transcript segments.
+- Local `firestore.rules` updated on `feat/conversation-intelligence-mvp` ONLY — **NOT deployed** to production Firebase without explicit release approval.

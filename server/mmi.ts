@@ -7,6 +7,12 @@ import {
   LanguagePreference,
   ScriptType,
 } from '../src/types/domain';
+import {
+  InteractionLanguageSummary,
+  SpeakerRole,
+  TranscriptSegment,
+} from '../src/types/ci';
+import { redactSensitiveData, scanAndIsolateUntrustedText } from './security';
 
 export interface MmiInputEnvelope {
   originalText: string;
@@ -32,6 +38,7 @@ const ROMANISED_LEXICONS: Record<Exclude<LanguageCode, 'en'>, string[]> = {
     'karna', 'karne', 'lena', 'milega', 'milta', 'baat', 'karo', 'kijiye', 'mera', 'meri',
     'naam', 'namaste', 'shukriya', 'dhanyavad', 'abhi', 'kal', 'aaj', 'bhi', 'mein', 'ke liye',
     'hoga', 'hogi', 'band', 'mat', 'mat karo', 'kripaya', 'kyunki', 'zaroorat', 'chahie',
+    'bheja', 'bhej', 'diya', 'tak', 'aaya', 'din', 'ho gaye', 'abhi tak', 'kab', 'milegi',
   ],
   te: [
     'naku', 'naaku', 'kavali', 'kaavali', 'entha', 'yentha', 'avutundi', 'avuthundi', 'avtundi',
@@ -39,6 +46,9 @@ const ROMANISED_LEXICONS: Record<Exclude<LanguageCode, 'en'>, string[]> = {
     'naa', 'peru', 'namaskaram', 'dabbu', 'lakshalu', 'velu', 'nelaku', 'roju', 'ippudu',
     'matladali', 'matladandi', 'kavalsindi', 'gurinchi', 'elo', 'ela', 'emiti', 'enti',
     'chestunna', 'pani', 'udhyogam', 'udyogam', 'salari', 'konchem', 'dayachesi', 'telugu',
+    'chesanu', 'chesaanu', 'inka', 'inkaa', 'raledu', 'raaledu', 'rojulu', 'rojulaindhi',
+    'ayyindi', 'iyyindi', 'pampinchanu', 'teliyaledu', 'chudandi', 'kotha', 'kadu', 'kaadu',
+    'epudu', 'eppudu', 'avtundhi', 'ivvaledu', 'garu', 'andi', 'nenu already',
   ],
   ta: [
     'enakku', 'enaku', 'venum', 'vendum', 'vendam', 'venaam', 'evvalavu', 'evlo', 'evalo',
@@ -46,18 +56,21 @@ const ROMANISED_LEXICONS: Record<Exclude<LanguageCode, 'en'>, string[]> = {
     'vanakkam', 'panam', 'latcham', 'aayiram', 'masam', 'maasam', 'ippo', 'ippothu',
     'pesanum', 'pesunga', 'thevai', 'epdi', 'eppadi', 'enna', 'velai', 'sambalam',
     'thayavu', 'seidhu', 'kidaikkuma', 'kidaikuma', 'varum', 'aagum', 'tamil',
+    'anuppinen', 'varala', 'innum', 'naal', 'aachu', 'theriyala', 'pannen',
   ],
   kn: [
     'nanage', 'nange', 'beku', 'bekagide', 'beda', 'byada', 'eshtu', 'yestu', 'agutte',
     'aagutte', 'heli', 'heliri', 'ide', 'illa', 'naanu', 'nanu', 'nanna', 'hesaru',
     'namaskara', 'hana', 'laksha', 'saavira', 'tingalu', 'eega', 'maatadabeku', 'maatadi',
     'hege', 'yenu', 'enu', 'kelasa', 'sambala', 'dayavittu', 'sigutta', 'sigutte', 'kannada',
+    'kalisi', 'kaliside', 'innu', 'barilla', 'bandilla', 'dina', 'aytu', 'madide',
   ],
   ml: [
     'enikku', 'eniku', 'venam', 'vendam', 'venda', 'ethra', 'etra', 'aakum', 'aavum',
     'parayu', 'parayoo', 'undu', 'illa', 'njan', 'ente', 'peru', 'namaskaram',
     'panam', 'laksham', 'aayiram', 'masam', 'ippol', 'samsarikkanam', 'samsarikku',
     'engane', 'enthu', 'enthaanu', 'joli', 'shambalam', 'dayavayi', 'kittumo', 'malayalam',
+    'ayachu', 'vannilla', 'ithuvare', 'divasam', 'aayi', 'cheythu', 'ariyilla',
   ],
 };
 
@@ -402,3 +415,159 @@ export function buildMmiPromptDirectives(lang: LanguageIntelligence): string {
     `- Language-independent extraction: Populate extractedFields in clean English/numeric values (e.g., requestedAmount="₹5 lakh", purpose="Debt consolidation", employmentType="Salaried") regardless of customer language. NEVER invent or infer sensitive financial facts not stated by the customer.`,
   ].join('\n');
 }
+
+export interface RawTranscriptSegmentInput {
+  segmentId?: string;
+  speaker: SpeakerRole;
+  speakerLabel: string;
+  startMs: number;
+  endMs: number;
+  text: string;
+  asrConfidence?: number;
+}
+
+function buildNormalizedEnglishNote(
+  redactedText: string,
+  detectedLanguage: LanguageCode,
+  style: CommunicationStyle
+): string {
+  if (detectedLanguage === 'en') return redactedText;
+
+  // Lightweight deterministic semantic gloss for common Indian code-mixed support phrases
+  // (AI interpretation layer refines full translation without ever replacing originalText).
+  const lower = redactedText.toLowerCase();
+  const hints: string[] = [];
+  if (/(submit|upload|pampinchanu|bhej|anuppinen|kalisi|ayachu).*(document|doc|kyc|slip|paper)|document.*(submit|chesanu|bheja|upload)/i.test(lower)) {
+    hints.push('Customer states documents were already submitted.');
+  }
+  if (/(4 days|four days|nalugu rojulu|4 rojulu|char din|4 din|still|inka|abhi tak|innum).*(no update|raledu|raaledu|nahi aaya|varala|barilla|vannilla|status|delay|pending|update)/i.test(lower) || /(no update|raledu|raaledu|status teliyaledu|update ledu|abhi tak)/i.test(lower)) {
+    hints.push('Customer reports no status update / processing delay.');
+  }
+  if (/(not a new|kotha loan kadu|kotha kadu|naya loan nahi|existing application|already applied|already submit)/i.test(lower)) {
+    hints.push('Customer clarifies this is an existing application, not a new inquiry.');
+  }
+  if (/(urgent|ventane|immediately|asap|frustrated|delay|escalat|callback|call back|check chesi|cheppandi)/i.test(lower)) {
+    hints.push('Customer expresses urgency and requests immediate status resolution.');
+  }
+  if (/(double charge|charged twice|duplicate|refund|billing|invoice)/i.test(lower)) {
+    hints.push('Customer reports a billing discrepancy / duplicate charge.');
+  }
+
+  if (hints.length > 0) {
+    return `[${detectedLanguage.toUpperCase()} / ${style}] ${hints.join(' ')}`;
+  }
+  return `[${detectedLanguage.toUpperCase()} / ${style}] ${redactedText}`;
+}
+
+/**
+ * MMI v2 — Post-Interaction Segment-Level Multilingual Intelligence.
+ * Preserves originalText untouched on every segment while computing redactedText,
+ * per-segment language/script/code-mix detection, switch points, and prompt-injection flags.
+ */
+export function analyzeTranscriptSegments(
+  interactionId: string,
+  rawSegments: RawTranscriptSegmentInput[],
+  reportingLanguage: LanguageCode = 'en'
+): {
+  segments: TranscriptSegment[];
+  languageSummary: InteractionLanguageSummary;
+} {
+  const segments: TranscriptSegment[] = [];
+  const languageCounts = new Map<LanguageCode, number>();
+  const customerLanguageCounts = new Map<LanguageCode, number>();
+  const stylesSet = new Set<CommunicationStyle>();
+  const switchPoints: InteractionLanguageSummary['switchPoints'] = [];
+
+  let prevCustomerLang: LanguageCode | undefined;
+  let prevCustomerStyle: CommunicationStyle | undefined;
+
+  for (let idx = 0; idx < rawSegments.length; idx++) {
+    const raw = rawSegments[idx];
+    const segmentId = raw.segmentId?.trim() || `seg_${String(idx + 1).padStart(3, '0')}`;
+    const originalText = String(raw.text || '');
+    const redaction = redactSensitiveData(originalText);
+    const injection = scanAndIsolateUntrustedText(redaction.redactedText);
+
+    const mmi = analyzeLanguageInput({
+      originalText,
+      modality: 'voice_transcript',
+      transcriptConfidence: raw.asrConfidence,
+      previousLanguage: raw.speaker === 'customer' ? prevCustomerLang : undefined,
+      previousStyle: raw.speaker === 'customer' ? prevCustomerStyle : undefined,
+    });
+
+    const detectedLang = mmi.primaryLanguage;
+    languageCounts.set(detectedLang, (languageCounts.get(detectedLang) || 0) + 1);
+    for (const sec of mmi.secondaryLanguages) {
+      languageCounts.set(sec, (languageCounts.get(sec) || 0) + 0.5);
+    }
+    stylesSet.add(mmi.communicationStyle);
+
+    if (raw.speaker === 'customer') {
+      customerLanguageCounts.set(
+        detectedLang,
+        (customerLanguageCounts.get(detectedLang) || 0) + 1
+      );
+      if (prevCustomerLang && prevCustomerLang !== detectedLang) {
+        switchPoints.push({
+          segmentId,
+          from: prevCustomerLang,
+          to: detectedLang,
+          timestampMs: raw.startMs,
+        });
+      }
+      prevCustomerLang = detectedLang;
+      prevCustomerStyle = mmi.communicationStyle;
+    }
+
+    const isUncertain =
+      mmi.needsClarification ||
+      (typeof raw.asrConfidence === 'number' && raw.asrConfidence < 0.65);
+
+    const normalizedText = buildNormalizedEnglishNote(
+      redaction.redactedText,
+      detectedLang,
+      mmi.communicationStyle
+    );
+
+    segments.push({
+      segmentId,
+      interactionId,
+      speaker: raw.speaker,
+      speakerLabel: raw.speakerLabel || raw.speaker,
+      startMs: raw.startMs,
+      endMs: raw.endMs,
+      originalText,
+      redactedText: redaction.redactedText,
+      redactionCount: redaction.redactionCount,
+      detectedLanguage: detectedLang,
+      secondaryLanguages: mmi.secondaryLanguages,
+      scriptType: mmi.scriptType,
+      communicationStyle: mmi.communicationStyle,
+      normalizedText,
+      translationText: detectedLang === 'en' ? undefined : normalizedText,
+      asrConfidence: raw.asrConfidence,
+      isUncertain,
+      promptInjectionFlagged: injection.flagged,
+    });
+  }
+
+  const dominantMap = customerLanguageCounts.size > 0 ? customerLanguageCounts : languageCounts;
+  const sortedDominant = Array.from(dominantMap.entries()).sort((a, b) => b[1] - a[1]);
+  const primaryLanguage: LanguageCode = sortedDominant[0]?.[0] || 'en';
+
+  const languagesDetected = Array.from(languageCounts.keys());
+
+  return {
+    segments,
+    languageSummary: {
+      primaryLanguage,
+      languagesDetected: languagesDetected.length > 0 ? languagesDetected : ['en'],
+      codeMixedStyles: Array.from(stylesSet),
+      languageSwitchCount: switchPoints.length,
+      switchPoints,
+      reportingLanguage,
+    },
+  };
+}
+

@@ -83,4 +83,15 @@ describe('Firestore Security Rules & Blueprint Verification (Dirty Dozen Invaria
     const listGuards = rules.match(/allow list: if isSignedIn\(\)/g) ?? [];
     expect(listGuards.length).toBeGreaterThanOrEqual(7);
   });
+
+  it('enforces multi-tenant Conversation Intelligence isolation, immutable transcript segments, and restricted-action guards', () => {
+    expect(rules).toContain('match /tenants/{tenantId}');
+    expect(rules).toContain('function isTenantMember(tenantId)');
+    expect(rules).toContain('match /segments/{segmentId}');
+    expect(rules).toContain('match /evidence/{evidenceId}');
+    expect(rules).toContain('match /executions/{executionId}');
+    expect(rules).toContain("incoming().actionTier != 'restricted'");
+    const immutableMatches = rules.match(/allow update, delete: if false;/g) ?? [];
+    expect(immutableMatches.length).toBeGreaterThanOrEqual(6);
+  });
 });

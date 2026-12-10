@@ -1,3 +1,4 @@
+import { handleCiRequest } from '../../server/ciHandlers';
 import {
   GeminiServiceError,
   generateSalesAgentTurn,
@@ -17,7 +18,8 @@ import {
   LanguagePreference,
 } from '../../src/types/domain';
 
-const APP_VERSION = '0.9.0';
+const APP_VERSION = '1.0.0-ci-mvp';
+const MAX_BODY_BYTES = 100 * 1024;
 const VALID_LANG_PREFS: LanguagePreference[] = ['auto', 'en', 'hi', 'te', 'ta', 'kn', 'ml'];
 const VALID_LANG_CODES: LanguageCode[] = ['en', 'hi', 'te', 'ta', 'kn', 'ml'];
 const VALID_STYLES: CommunicationStyle[] = [
@@ -37,6 +39,8 @@ function jsonResponse(payload: unknown, status = 200): Response {
       'Content-Type': 'application/json; charset=utf-8',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'strict-origin-when-cross-origin',
+      'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+      'X-DNS-Prefetch-Control': 'off',
     },
   });
 }
@@ -61,20 +65,65 @@ export default async function handler(req: Request): Promise<Response> {
       const geminiConfigured = Boolean(key && key !== 'MY_GEMINI_API_KEY');
       return jsonResponse({
         status: geminiConfigured ? 'ok' : 'degraded',
+        product: 'MyMark Conversation Intelligence',
+        category: 'Post-Interaction Intelligence & Workflow Orchestration',
         timestamp: new Date().toISOString(),
         version: APP_VERSION,
         geminiConfigured,
-        defaultModel: 'gemini-4-hydrogen',
+        defaultModel: 'gemini-2.5-flash',
         environment: 'netlify',
         mmiSupportedLanguages: VALID_LANG_CODES,
       });
+    }
+
+    // Route /api/ci/* through shared security-enforced CI dispatcher
+    if (subPath.startsWith('/ci/')) {
+      const rawBody = req.method === 'GET' ? '' : await req.text();
+      if (Buffer.byteLength(rawBody, 'utf8') > MAX_BODY_BYTES) {
+        return jsonResponse(
+          { error: 'Request payload exceeds 100KB limit.', code: 'PAYLOAD_TOO_LARGE' },
+          413
+        );
+      }
+      let parsedBody: Record<string, unknown> = {};
+      if (rawBody.trim().length > 0) {
+        try {
+          parsedBody = JSON.parse(rawBody) as Record<string, unknown>;
+        } catch {
+          return jsonResponse({ error: 'Invalid JSON payload.', code: 'INVALID_JSON' }, 400);
+        }
+      }
+      const headersObj: Record<string, string> = {};
+      req.headers.forEach((v, k) => {
+        headersObj[k] = v;
+      });
+      const queryObj: Record<string, string | undefined> = {};
+      url.searchParams.forEach((v, k) => {
+        queryObj[k] = v;
+      });
+      const ciRes = await handleCiRequest({
+        method: req.method,
+        subPath: subPath.replace(/^\/ci/, ''),
+        headers: headersObj,
+        rawBody,
+        body: parsedBody,
+        query: queryObj,
+      });
+      return jsonResponse(ciRes.payload, ciRes.status);
     }
 
     if (req.method !== 'POST') {
       return jsonResponse({ error: 'API endpoint not found.', code: 'NOT_FOUND' }, 404);
     }
 
-    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    const rawLegacyBody = await req.text();
+    if (Buffer.byteLength(rawLegacyBody, 'utf8') > MAX_BODY_BYTES) {
+      return jsonResponse(
+        { error: 'Request payload exceeds 100KB limit.', code: 'PAYLOAD_TOO_LARGE' },
+        413
+      );
+    }
+    const body = (rawLegacyBody ? JSON.parse(rawLegacyBody) : {}) as Record<string, unknown>;
 
     if (subPath === '/gemini/verify') {
       const requestedModel = typeof body.model === 'string' ? body.model : undefined;

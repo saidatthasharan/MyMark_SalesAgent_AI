@@ -411,5 +411,132 @@ service cloud.firestore {
         && incoming().createdAt == request.time;
       allow update, delete: if false;
     }
+
+    // =========================================================================
+    // 7. MYMARK CONVERSATION INTELLIGENCE — MULTI-TENANT COLLECTIONS
+    //    (Local branch update — DO NOT deploy to production without approval)
+    // =========================================================================
+    function isTenantMember(tenantId) {
+      return isSignedIn()
+        && isValidId(tenantId)
+        && exists(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid))
+        && get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.active == true;
+    }
+
+    function tenantRole(tenantId) {
+      return get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role;
+    }
+
+    function hasTenantRole(tenantId, allowedRoles) {
+      return isTenantMember(tenantId) && tenantRole(tenantId) in allowedRoles;
+    }
+
+    match /tenants/{tenantId} {
+      allow get: if isTenantMember(tenantId) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(tenantId)
+        && incoming().tenantId == tenantId;
+      allow update: if (hasTenantRole(tenantId, ['tenant_admin']) || isAdmin())
+        && incoming().tenantId == existing().tenantId;
+      allow delete: if false;
+
+      match /members/{memberUid} {
+        allow get: if isValidId(memberUid) && (
+          isOwner(memberUid) || hasTenantRole(tenantId, ['tenant_admin']) || isAdmin()
+        );
+        allow list: if hasTenantRole(tenantId, ['tenant_admin']) || isAdmin();
+        allow create, update: if (hasTenantRole(tenantId, ['tenant_admin']) || isAdmin())
+          && isValidId(memberUid)
+          && incoming().tenantId == tenantId
+          && incoming().uid == memberUid
+          && incoming().role in ['tenant_admin', 'ops_manager', 'analyst', 'reviewer', 'approver', 'auditor']
+          && incoming().active is bool;
+        allow delete: if false;
+      }
+
+      match /interactions/{interactionId} {
+        allow get, list: if isTenantMember(tenantId);
+        allow create: if hasTenantRole(tenantId, ['tenant_admin', 'ops_manager', 'analyst'])
+          && isValidId(interactionId)
+          && incoming().tenantId == tenantId
+          && incoming().interactionId == interactionId
+          && isStringBounded(incoming().idempotencyKey, 16, 128);
+        allow update: if hasTenantRole(tenantId, ['tenant_admin', 'ops_manager', 'analyst', 'reviewer', 'approver'])
+          && incoming().tenantId == existing().tenantId
+          && incoming().interactionId == existing().interactionId
+          && incoming().idempotencyKey == existing().idempotencyKey
+          && incoming().ingestedAt == existing().ingestedAt;
+        allow delete: if false;
+
+        // Original transcript segments are strictly immutable
+        match /segments/{segmentId} {
+          allow get, list: if isTenantMember(tenantId);
+          allow create: if hasTenantRole(tenantId, ['tenant_admin', 'ops_manager', 'analyst'])
+            && isValidId(segmentId)
+            && incoming().interactionId == interactionId
+            && isStringBounded(incoming().originalText, 1, 4000);
+          allow update, delete: if false;
+        }
+      }
+
+      // Verified evidence references are strictly immutable
+      match /evidence/{evidenceId} {
+        allow get, list: if isTenantMember(tenantId);
+        allow create: if hasTenantRole(tenantId, ['tenant_admin', 'ops_manager', 'analyst'])
+          && isValidId(evidenceId)
+          && incoming().tenantId == tenantId;
+        allow update, delete: if false;
+      }
+
+      // Company policies: only tenant_admin / approver can mark approved
+      match /policies/{docId} {
+        allow get, list: if isTenantMember(tenantId);
+        allow create, update: if isValidId(docId)
+          && incoming().tenantId == tenantId
+          && incoming().approvalStatus in ['draft', 'approved', 'superseded', 'expired']
+          && (
+            (incoming().approvalStatus != 'approved' && hasTenantRole(tenantId, ['tenant_admin', 'ops_manager', 'approver'])) ||
+            (incoming().approvalStatus == 'approved' && hasTenantRole(tenantId, ['tenant_admin', 'approver']))
+          );
+        allow delete: if false;
+      }
+
+      // Proposed actions: Restricted actions can NEVER be approved or completed
+      match /actions/{actionId} {
+        allow get, list: if isTenantMember(tenantId);
+        allow create: if hasTenantRole(tenantId, ['tenant_admin', 'ops_manager', 'analyst'])
+          && isValidId(actionId)
+          && incoming().tenantId == tenantId
+          && (incoming().actionTier != 'restricted' || incoming().approvalState == 'blocked_restricted');
+        allow update: if hasTenantRole(tenantId, ['tenant_admin', 'ops_manager', 'approver'])
+          && incoming().tenantId == existing().tenantId
+          && incoming().actionId == existing().actionId
+          && incoming().idempotencyKey == existing().idempotencyKey
+          && (
+            incoming().actionTier != 'restricted' ||
+            (incoming().approvalState == 'blocked_restricted' && incoming().executionStatus != 'completed')
+          );
+        allow delete: if false;
+      }
+
+      // Action execution records are strictly append-only
+      match /executions/{executionId} {
+        allow get, list: if isTenantMember(tenantId);
+        allow create: if hasTenantRole(tenantId, ['tenant_admin', 'ops_manager', 'approver'])
+          && isValidId(executionId)
+          && incoming().tenantId == tenantId;
+        allow update, delete: if false;
+      }
+
+      // Tenant audit logs are strictly append-only
+      match /auditLogs/{logId} {
+        allow get, list: if isTenantMember(tenantId);
+        allow create: if isTenantMember(tenantId)
+          && isValidId(logId)
+          && incoming().tenantId == tenantId;
+        allow update, delete: if false;
+      }
+    }
   }
 }
