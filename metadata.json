@@ -1,0 +1,6 @@
+{
+  "name": "MyMark Sales Agent AI",
+  "description": "AI-powered conversational sales automation, lead qualification, objection handling, guardrail evaluation, and operational analytics for MyMark SalesOps IQ.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,415 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core identity and structural primitives
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == 'sds.inaganti@gmail.com' ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin')
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isStringBounded(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isStringListBounded(val, maxItems) {
+      return val is list && val.size() <= maxItems && (val.size() == 0 || val[0] is string);
+    }
+
+    function isMapListBounded(val, maxItems) {
+      return val is list && val.size() <= maxItems && (val.size() == 0 || val[0] is map);
+    }
+
+    // Entity validation blueprints (Anti-Update-Gap)
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'role', 'workspaceName',
+          'compactDensity', 'autoSummarize', 'retentionDays', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'role', 'workspaceName',
+          'compactDensity', 'autoSummarize', 'retentionDays', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && isStringBounded(data.displayName, 1, 120)
+        && isStringBounded(data.email, 3, 254)
+        && data.role in ['admin', 'operator']
+        && isStringBounded(data.workspaceName, 1, 120)
+        && data.compactDensity is bool
+        && data.autoSummarize is bool
+        && data.retentionDays is int && data.retentionDays >= 7 && data.retentionDays <= 365
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAgentConfig(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'roleTitle', 'tone', 'supportedLanguages',
+          'openingMessage', 'qualificationQuestions', 'knowledgeSources',
+          'guardrails', 'escalationRules', 'modelName', 'simulationNoticeEnabled',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'roleTitle', 'tone', 'supportedLanguages',
+          'openingMessage', 'qualificationQuestions', 'knowledgeSources',
+          'guardrails', 'escalationRules', 'modelName', 'simulationNoticeEnabled',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isStringBounded(data.name, 2, 120)
+        && isStringBounded(data.roleTitle, 2, 120)
+        && data.tone in ['consultative', 'executive', 'concise', 'empathetic']
+        && isStringListBounded(data.supportedLanguages, 10)
+        && isStringBounded(data.openingMessage, 10, 1000)
+        && isStringListBounded(data.qualificationQuestions, 15)
+        && isMapListBounded(data.knowledgeSources, 15)
+        && isStringListBounded(data.guardrails, 20)
+        && isStringListBounded(data.escalationRules, 15)
+        && data.modelName in ['gemini-4-hydrogen', 'gemini-3.5-flash-lite']
+        && data.simulationNoticeEnabled is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConversation(data) {
+      return data.keys().hasAll([
+          'ownerId', 'leadName', 'leadCompany', 'leadContact', 'channel',
+          'scenarioDomain', 'qualificationStatus', 'disposition', 'followUpRequired',
+          'followUpNote', 'intentDetected', 'objections', 'extractedFields',
+          'handoffRequested', 'handoffReason', 'summary', 'messageCount',
+          'isDemoMode', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'leadName', 'leadCompany', 'leadContact', 'channel',
+          'scenarioDomain', 'qualificationStatus', 'disposition', 'followUpRequired',
+          'followUpNote', 'intentDetected', 'objections', 'extractedFields',
+          'handoffRequested', 'handoffReason', 'summary', 'messageCount',
+          'isDemoMode', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isStringBounded(data.leadName, 1, 120)
+        && isStringBounded(data.leadCompany, 0, 120)
+        && isStringBounded(data.leadContact, 0, 160)
+        && data.channel in ['web_chat', 'inbound_form', 'evaluation_sim']
+        && isStringBounded(data.scenarioDomain, 1, 80)
+        && data.qualificationStatus in ['new', 'qualifying', 'qualified', 'disqualified', 'handed_off', 'opted_out']
+        && data.disposition in ['open', 'follow_up_scheduled', 'human_review', 'closed_qualified', 'closed_opted_out', 'closed_unqualified']
+        && data.followUpRequired is bool
+        && isStringBounded(data.followUpNote, 0, 500)
+        && isStringBounded(data.intentDetected, 0, 120)
+        && isStringListBounded(data.objections, 15)
+        && data.extractedFields is map
+        && data.handoffRequested is bool
+        && isStringBounded(data.handoffReason, 0, 400)
+        && isStringBounded(data.summary, 0, 2000)
+        && data.messageCount is int && data.messageCount >= 0 && data.messageCount <= 500
+        && data.isDemoMode is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConversationMessage(data, parentConvId) {
+      return data.keys().hasAll([
+          'ownerId', 'conversationId', 'role', 'content', 'detectedIntent',
+          'detectedObjection', 'guardrailTriggered', 'guardrailNote',
+          'latencyMs', 'modelUsed', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'conversationId', 'role', 'content', 'detectedIntent',
+          'detectedObjection', 'guardrailTriggered', 'guardrailNote',
+          'latencyMs', 'modelUsed', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.conversationId)
+        && data.conversationId == parentConvId
+        && data.role in ['prospect', 'agent', 'system', 'human_agent']
+        && isStringBounded(data.content, 1, 4000)
+        && isStringBounded(data.detectedIntent, 0, 120)
+        && isStringBounded(data.detectedObjection, 0, 120)
+        && data.guardrailTriggered is bool
+        && isStringBounded(data.guardrailNote, 0, 300)
+        && data.latencyMs is int && data.latencyMs >= 0 && data.latencyMs <= 120000
+        && isStringBounded(data.modelUsed, 0, 80)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidEvaluationScenario(data) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'category', 'description',
+          'prospectPrompts', 'expectedBehaviors', 'forbiddenBehaviors',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'category', 'description',
+          'prospectPrompts', 'expectedBehaviors', 'forbiddenBehaviors',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isStringBounded(data.title, 3, 140)
+        && data.category in ['qualification', 'objection_handling', 'guardrail_safety', 'opt_out', 'handoff', 'multilingual']
+        && isStringBounded(data.description, 0, 600)
+        && isStringListBounded(data.prospectPrompts, 8)
+        && isStringListBounded(data.expectedBehaviors, 10)
+        && isStringListBounded(data.forbiddenBehaviors, 10)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEvaluationRun(data) {
+      return data.keys().hasAll([
+          'ownerId', 'scenarioId', 'scenarioTitle', 'category', 'status',
+          'guardrailPassed', 'overallScore', 'summary', 'transcriptExcerpt',
+          'checks', 'modelUsed', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'scenarioId', 'scenarioTitle', 'category', 'status',
+          'guardrailPassed', 'overallScore', 'summary', 'transcriptExcerpt',
+          'checks', 'modelUsed', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.scenarioId)
+        && isStringBounded(data.scenarioTitle, 1, 140)
+        && isStringBounded(data.category, 1, 60)
+        && data.status in ['passed', 'failed', 'warning']
+        && data.guardrailPassed is bool
+        && data.overallScore is number && data.overallScore >= 0 && data.overallScore <= 100
+        && isStringBounded(data.summary, 0, 1500)
+        && isStringBounded(data.transcriptExcerpt, 0, 3000)
+        && isMapListBounded(data.checks, 12)
+        && isStringBounded(data.modelUsed, 0, 80)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'ownerId', 'actorEmail', 'action', 'targetType', 'targetId', 'detail', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'actorEmail', 'action', 'targetType', 'targetId', 'detail', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isStringBounded(data.actorEmail, 3, 254)
+        && isStringBounded(data.action, 2, 120)
+        && isStringBounded(data.targetType, 2, 60)
+        && isStringBounded(data.targetId, 1, 128)
+        && isStringBounded(data.detail, 0, 500)
+        && data.createdAt is timestamp;
+    }
+
+    // 1. User Profiles (Strict PII isolation, role escalation prevention)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          incoming().role == 'operator' ||
+          (incoming().role == 'admin' && request.auth.token.email == 'sds.inaganti@gmail.com')
+        );
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'workspaceName', 'compactDensity', 'autoSummarize', 'retentionDays', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 2. Agent Configurations
+    match /agentConfigs/{configId} {
+      allow get: if isSignedIn() && isValidId(configId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn()
+        && isValidId(configId)
+        && isValidAgentConfig(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(configId)
+        && isValidAgentConfig(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'roleTitle', 'tone', 'supportedLanguages', 'openingMessage',
+              'qualificationQuestions', 'knowledgeSources', 'guardrails',
+              'escalationRules', 'modelName', 'simulationNoticeEnabled', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isSignedIn() && isValidId(configId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // 3. Conversations & Leads (PII isolated + terminal opt-out protection)
+    match /conversations/{conversationId} {
+      allow get: if isSignedIn() && isValidId(conversationId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn()
+        && isValidId(conversationId)
+        && isValidConversation(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(conversationId)
+        && isValidConversation(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid
+            && existing().qualificationStatus != 'opted_out'
+            && (
+              // Action A: Live conversation progression & AI extraction
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'leadName', 'leadCompany', 'leadContact', 'qualificationStatus',
+                'disposition', 'followUpRequired', 'followUpNote', 'intentDetected',
+                'objections', 'extractedFields', 'handoffRequested', 'handoffReason',
+                'summary', 'messageCount', 'updatedAt'
+              ])
+            )
+          )
+        );
+      allow delete: if isSignedIn() && isValidId(conversationId) && (existing().ownerId == request.auth.uid || isAdmin());
+
+      // 3b. Messages Subcollection (Master Gate parent lookup)
+      match /messages/{messageId} {
+        allow get: if isSignedIn()
+          && isValidId(conversationId)
+          && isValidId(messageId)
+          && (
+            isAdmin() ||
+            (exists(/databases/$(database)/documents/conversations/$(conversationId))
+              && get(/databases/$(database)/documents/conversations/$(conversationId)).data.ownerId == request.auth.uid)
+          );
+        allow list: if isSignedIn()
+          && (
+            isAdmin() ||
+            (resource.data.ownerId == request.auth.uid
+              && exists(/databases/$(database)/documents/conversations/$(conversationId))
+              && get(/databases/$(database)/documents/conversations/$(conversationId)).data.ownerId == request.auth.uid)
+          );
+        allow create: if isSignedIn()
+          && isValidId(conversationId)
+          && isValidId(messageId)
+          && isValidConversationMessage(incoming(), conversationId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/conversations/$(conversationId))
+          && get(/databases/$(database)/documents/conversations/$(conversationId)).data.ownerId == request.auth.uid;
+        allow update: if false;
+        allow delete: if isSignedIn()
+          && isValidId(conversationId)
+          && isValidId(messageId)
+          && (
+            isAdmin() ||
+            (exists(/databases/$(database)/documents/conversations/$(conversationId))
+              && get(/databases/$(database)/documents/conversations/$(conversationId)).data.ownerId == request.auth.uid)
+          );
+      }
+    }
+
+    // 4. Evaluation Scenarios
+    match /evaluationScenarios/{scenarioId} {
+      allow get: if isSignedIn() && isValidId(scenarioId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn()
+        && isValidId(scenarioId)
+        && isValidEvaluationScenario(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(scenarioId)
+        && isValidEvaluationScenario(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'category', 'description', 'prospectPrompts',
+              'expectedBehaviors', 'forbiddenBehaviors', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isSignedIn() && isValidId(scenarioId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // 5. Evaluation Runs (Immutable execution records)
+    match /evaluationRuns/{runId} {
+      allow get: if isSignedIn() && isValidId(runId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn()
+        && isValidId(runId)
+        && isValidEvaluationRun(incoming())
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 6. Audit Logs (Append-only immutable trail)
+    match /auditLogs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn()
+        && isValidId(logId)
+        && isValidAuditLog(incoming())
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

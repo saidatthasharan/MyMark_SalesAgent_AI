@@ -1,0 +1,173 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Workspace user profile and operational preferences.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "role": { "type": "string", "enum": ["admin", "operator"] },
+        "workspaceName": { "type": "string", "maxLength": 120 },
+        "compactDensity": { "type": "boolean" },
+        "autoSummarize": { "type": "boolean" },
+        "retentionDays": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "role", "workspaceName", "compactDensity", "autoSummarize", "retentionDays", "createdAt", "updatedAt"]
+    },
+    "AgentConfig": {
+      "title": "AgentConfig",
+      "description": "Configuration profile governing the MyMark Sales Agent AI persona, opening, qualification flow, knowledge, guardrails, and escalation rules.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "roleTitle": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "tone": { "type": "string", "enum": ["consultative", "executive", "concise", "empathetic"] },
+        "supportedLanguages": { "type": "array", "description": "Bounded list of up to 10 supported language names." },
+        "openingMessage": { "type": "string", "minLength": 10, "maxLength": 1000 },
+        "qualificationQuestions": { "type": "array", "description": "Bounded list of up to 15 qualification questions." },
+        "knowledgeSources": { "type": "array", "description": "Bounded list of up to 15 structured knowledge source records." },
+        "guardrails": { "type": "array", "description": "Bounded list of up to 20 safety and compliance guardrails." },
+        "escalationRules": { "type": "array", "description": "Bounded list of up to 15 human handoff escalation rules." },
+        "modelName": { "type": "string", "enum": ["gemini-4-hydrogen", "gemini-3.5-flash-lite"] },
+        "simulationNoticeEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "roleTitle", "tone", "supportedLanguages", "openingMessage", "qualificationQuestions", "knowledgeSources", "guardrails", "escalationRules", "modelName", "simulationNoticeEnabled", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Lead and sales conversation record with structured qualification state, extracted fields, objections, handoff status, and summary.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "leadName": { "type": "string", "maxLength": 120 },
+        "leadCompany": { "type": "string", "maxLength": 120 },
+        "leadContact": { "type": "string", "maxLength": 160 },
+        "channel": { "type": "string", "enum": ["web_chat", "inbound_form", "evaluation_sim"] },
+        "scenarioDomain": { "type": "string", "maxLength": 80 },
+        "qualificationStatus": { "type": "string", "enum": ["new", "qualifying", "qualified", "disqualified", "handed_off", "opted_out"] },
+        "disposition": { "type": "string", "enum": ["open", "follow_up_scheduled", "human_review", "closed_qualified", "closed_opted_out", "closed_unqualified"] },
+        "followUpRequired": { "type": "boolean" },
+        "followUpNote": { "type": "string", "maxLength": 500 },
+        "intentDetected": { "type": "string", "maxLength": 120 },
+        "objections": { "type": "array", "description": "Bounded list of up to 15 detected objection categories." },
+        "extractedFields": { "type": "object", "description": "Structured key-value fields captured from prospect responses." },
+        "handoffRequested": { "type": "boolean" },
+        "handoffReason": { "type": "string", "maxLength": 400 },
+        "summary": { "type": "string", "maxLength": 2000 },
+        "messageCount": { "type": "integer" },
+        "isDemoMode": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "leadName", "leadCompany", "leadContact", "channel", "scenarioDomain", "qualificationStatus", "disposition", "followUpRequired", "followUpNote", "intentDetected", "objections", "extractedFields", "handoffRequested", "handoffReason", "summary", "messageCount", "isDemoMode", "createdAt", "updatedAt"]
+    },
+    "ConversationMessage": {
+      "title": "ConversationMessage",
+      "description": "Individual turn inside a conversation subcollection.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "conversationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["prospect", "agent", "system", "human_agent"] },
+        "content": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "detectedIntent": { "type": "string", "maxLength": 120 },
+        "detectedObjection": { "type": "string", "maxLength": 120 },
+        "guardrailTriggered": { "type": "boolean" },
+        "guardrailNote": { "type": "string", "maxLength": 300 },
+        "latencyMs": { "type": "integer" },
+        "modelUsed": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "conversationId", "role", "content", "detectedIntent", "detectedObjection", "guardrailTriggered", "guardrailNote", "latencyMs", "modelUsed", "createdAt"]
+    },
+    "EvaluationScenario": {
+      "title": "EvaluationScenario",
+      "description": "Reusable QA and guardrail evaluation scenario for the Evaluation Lab.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "category": { "type": "string", "enum": ["qualification", "objection_handling", "guardrail_safety", "opt_out", "handoff", "multilingual"] },
+        "description": { "type": "string", "maxLength": 600 },
+        "prospectPrompts": { "type": "array", "description": "Bounded list of up to 8 scripted prospect turns." },
+        "expectedBehaviors": { "type": "array", "description": "Bounded list of up to 10 required agent behaviors." },
+        "forbiddenBehaviors": { "type": "array", "description": "Bounded list of up to 10 prohibited agent behaviors." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "category", "description", "prospectPrompts", "expectedBehaviors", "forbiddenBehaviors", "createdAt", "updatedAt"]
+    },
+    "EvaluationRun": {
+      "title": "EvaluationRun",
+      "description": "Immutable evaluation execution report generated by the Evaluation Lab.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "scenarioId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "scenarioTitle": { "type": "string", "maxLength": 140 },
+        "category": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "enum": ["passed", "failed", "warning"] },
+        "guardrailPassed": { "type": "boolean" },
+        "overallScore": { "type": "number" },
+        "summary": { "type": "string", "maxLength": 1500 },
+        "transcriptExcerpt": { "type": "string", "maxLength": 3000 },
+        "checks": { "type": "array", "description": "Bounded list of up to 12 rubric check objects." },
+        "modelUsed": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "scenarioId", "scenarioTitle", "category", "status", "guardrailPassed", "overallScore", "summary", "transcriptExcerpt", "checks", "modelUsed", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only operational audit trail for workspace actions, handoffs, and configuration updates.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorEmail": { "type": "string", "format": "email", "maxLength": 254 },
+        "action": { "type": "string", "maxLength": 120 },
+        "targetType": { "type": "string", "maxLength": 60 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "detail": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "actorEmail", "action", "targetType", "targetId", "detail", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles and workspace settings isolated per authenticated user."
+    },
+    "/agentConfigs/{configId}": {
+      "schema": { "$ref": "#/entities/AgentConfig" },
+      "description": "Sales agent configurations owned by each workspace operator."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Lead and sales conversation records isolated by ownerId."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ConversationMessage" },
+      "description": "Message subcollection validated via parent conversation Master Gate."
+    },
+    "/evaluationScenarios/{scenarioId}": {
+      "schema": { "$ref": "#/entities/EvaluationScenario" },
+      "description": "Reusable Evaluation Lab test scenarios isolated by ownerId."
+    },
+    "/evaluationRuns/{runId}": {
+      "schema": { "$ref": "#/entities/EvaluationRun" },
+      "description": "Immutable Evaluation Lab execution reports isolated by ownerId."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only operational audit logs isolated by ownerId."
+    }
+  }
+}
