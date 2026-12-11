@@ -1,6 +1,9 @@
 import React, { useEffect, useState } from 'react';
+import { RotateCcw, Save } from 'lucide-react';
 import { useCi } from '../../context/CiContext';
+import { CiRole, IndustryPresetId, SupportedCiLanguage } from '../../types/ci';
 import {
+  Banner,
   Button,
   formatLabel,
   formatShortDate,
@@ -8,184 +11,362 @@ import {
   InputLabel,
   Panel,
   SectionHeader,
+  StatusText,
 } from '../../components/ui/Primitives';
 
 export function CiSettingsPage() {
-  const { workspace, busyAction, updateTenantConfig } = useCi();
+  const {
+    workspace,
+    activeRole,
+    setActiveRole,
+    activeTenantId,
+    setActiveTenantId,
+    busyAction,
+    updateTenantConfig,
+    resetWorkspace,
+  } = useCi();
+
   const cfg = workspace?.tenantConfig;
-  const actor = workspace?.actor;
+  const presets = workspace?.availableIndustryPresets || [];
   const auditLogs = workspace?.auditLogs || [];
 
+  const [orgName, setOrgName] = useState(cfg?.organizationName || '');
+  const [industryPresetId, setIndustryPresetId] = useState<IndustryPresetId>(
+    cfg?.industryPresetId || 'enterprise_saas'
+  );
+  const [industryDomain, setIndustryDomain] = useState(cfg?.industryDomain || '');
+  const [reportingLang, setReportingLang] = useState<SupportedCiLanguage>(
+    cfg?.reportingLanguage || 'en'
+  );
   const [minCohortSize, setMinCohortSize] = useState(String(cfg?.minCohortSize ?? 5));
-  const [retentionDays, setRetentionDays] = useState(String(cfg?.retentionDays ?? 180));
+  const [retentionDays, setRetentionDays] = useState(String(cfg?.retentionDays ?? 365));
+  const [customerLabel, setCustomerLabel] = useState(cfg?.terminology.customerLabel || 'Account');
+  const [interactionLabel, setInteractionLabel] = useState(
+    cfg?.terminology.interactionLabel || 'Customer Interaction'
+  );
+  const [requireCrmApproval, setRequireCrmApproval] = useState(
+    cfg?.workflowSettings.requireApprovalForCrmPublication ?? true
+  );
+  const [requireRiqApproval, setRequireRiqApproval] = useState(
+    cfg?.workflowSettings.requireApprovalForResolveIqHandoff ?? true
+  );
 
   useEffect(() => {
-    if (cfg) {
-      setMinCohortSize(String(cfg.minCohortSize));
-      setRetentionDays(String(cfg.retentionDays));
-    }
+    if (!cfg) return;
+    setOrgName(cfg.organizationName);
+    setIndustryPresetId(cfg.industryPresetId);
+    setIndustryDomain(cfg.industryDomain);
+    setReportingLang(cfg.reportingLanguage);
+    setMinCohortSize(String(cfg.minCohortSize));
+    setRetentionDays(String(cfg.retentionDays));
+    setCustomerLabel(cfg.terminology.customerLabel);
+    setInteractionLabel(cfg.terminology.interactionLabel);
+    setRequireCrmApproval(cfg.workflowSettings.requireApprovalForCrmPublication);
+    setRequireRiqApproval(cfg.workflowSettings.requireApprovalForResolveIqHandoff);
   }, [cfg]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     await updateTenantConfig({
-      minCohortSize: Number(minCohortSize),
-      retentionDays: Number(retentionDays),
+      organizationName: orgName,
+      industryPresetId,
+      industryDomain,
+      reportingLanguage: reportingLang,
+      minCohortSize: Number(minCohortSize) || 5,
+      retentionDays: Number(retentionDays) || 365,
+      terminology: {
+        customerLabel,
+        interactionLabel,
+        findingLabel: cfg?.terminology.findingLabel || 'Evidence-Backed Finding',
+        handoffLabel: cfg?.terminology.handoffLabel || 'Downstream Handoff',
+      },
+      workflowSettings: {
+        requireApprovalForCrmPublication: requireCrmApproval,
+        requireApprovalForResolveIqHandoff: requireRiqApproval,
+        flagUnknownCategoryForHumanReview: true,
+        strictVerifiedIdCorrelation: true,
+      },
     });
   };
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <Panel>
-          <SectionHeader
-            title="Tenant Isolation & Access Control"
-            description="Active session identity, tenant boundary, and role-based permissions."
-          />
-          <div className="p-5 space-y-2.5 text-xs">
-            <div className="flex justify-between py-1.5 border-b border-slate-100">
-              <span className="text-slate-500">Tenant ID</span>
-              <span className="font-mono font-semibold text-slate-900">{cfg?.tenantId}</span>
-            </div>
-            <div className="flex justify-between py-1.5 border-b border-slate-100">
-              <span className="text-slate-500">Workspace Name</span>
-              <span className="font-medium text-slate-900">{cfg?.tenantName}</span>
-            </div>
-            <div className="flex justify-between py-1.5 border-b border-slate-100">
-              <span className="text-slate-500">Authenticated Actor</span>
-              <span className="font-mono text-slate-900">{actor?.email}</span>
-            </div>
-            <div className="flex justify-between py-1.5 border-b border-slate-100">
-              <span className="text-slate-500">Assigned Role</span>
-              <span className="font-mono font-semibold text-blue-700">
-                {actor ? formatLabel(actor.role) : '—'}
-              </span>
-            </div>
-            <div className="flex justify-between py-1.5">
-              <span className="text-slate-500">PII Redaction Before AI</span>
-              <span className="font-semibold text-emerald-700">
-                {cfg?.redactPiiBeforeLlm ? 'Enforced (Original Preserved)' : 'Disabled'}
-              </span>
-            </div>
-          </div>
-        </Panel>
+      {/* Storage Abstraction & Production Persistence Disclosure */}
+      {workspace?.storageStatus && (
+        <Banner
+          tone="warn"
+          title="Persistence Status (In-Memory Sandbox Repository)"
+          message={workspace.storageStatus.disclosure}
+        />
+      )}
 
-        <Panel>
-          <SectionHeader
-            title="Governance & Customer Pulse Thresholds"
-            description="Configure minimum cohort size for aggregate Customer Pulse trend percentages and evidence retention window."
-          />
-          <form onSubmit={(e) => void handleSave(e)} className="p-5 space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <InputLabel htmlFor="set-cohort" hint="Default: 5 interactions">
-                  Minimum Customer Pulse Cohort
-                </InputLabel>
-                <input
-                  id="set-cohort"
-                  type="number"
-                  min={1}
-                  max={100}
-                  value={minCohortSize}
-                  onChange={(e) => setMinCohortSize(e.target.value)}
-                  className={INPUT_CLASS}
-                />
-              </div>
-              <div>
-                <InputLabel htmlFor="set-ret" hint="7–365 days">
-                  Retention Period (Days)
-                </InputLabel>
-                <input
-                  id="set-ret"
-                  type="number"
-                  min={7}
-                  max={365}
-                  value={retentionDays}
-                  onChange={(e) => setRetentionDays(e.target.value)}
-                  className={INPUT_CLASS}
-                />
-              </div>
-            </div>
-            <div className="flex justify-end">
-              <Button
-                type="submit"
-                variant="primary"
-                size="sm"
-                loading={busyAction === 'tenant_config'}
-              >
-                Save Governance Settings
-              </Button>
-            </div>
-          </form>
-        </Panel>
-      </div>
-
-      {/* Configured Department Routing Rules */}
+      {/* Organization & Domain-Agnostic Configuration */}
       <Panel>
         <SectionHeader
-          title="Configurable Department Routing Rules"
-          description="Domain-agnostic taxonomy and routing configuration. No business domain is hardcoded."
+          title="Organization & Industry Blueprint Configuration"
+          description="Configure industry taxonomy, terminology, classification/routing defaults, reporting language, governance thresholds, and retention policy."
+          action={
+            <Button
+              variant="danger"
+              size="sm"
+              loading={busyAction === 'reset'}
+              onClick={() => void resetWorkspace()}
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Reset Sandbox Workspace
+            </Button>
+          }
+        />
+        <form onSubmit={(e) => void handleSave(e)} className="p-5 space-y-5">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <InputLabel htmlFor="cfg-org">Organization Name</InputLabel>
+              <input
+                id="cfg-org"
+                value={orgName}
+                onChange={(e) => setOrgName(e.target.value)}
+                className={INPUT_CLASS}
+              />
+            </div>
+            <div>
+              <InputLabel htmlFor="cfg-preset">Active Industry Blueprint (8 Supported)</InputLabel>
+              <select
+                id="cfg-preset"
+                value={industryPresetId}
+                onChange={(e) => {
+                  const next = e.target.value as IndustryPresetId;
+                  setIndustryPresetId(next);
+                  const found = presets.find((p) => p.presetId === next);
+                  if (found) setIndustryDomain(found.label);
+                }}
+                className={INPUT_CLASS}
+              >
+                {presets.map((p) => (
+                  <option key={p.presetId} value={p.presetId}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <InputLabel htmlFor="cfg-domain">Custom Domain Label</InputLabel>
+              <input
+                id="cfg-domain"
+                value={industryDomain}
+                onChange={(e) => setIndustryDomain(e.target.value)}
+                className={INPUT_CLASS}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div>
+              <InputLabel htmlFor="cfg-lang">Reporting Language</InputLabel>
+              <select
+                id="cfg-lang"
+                value={reportingLang}
+                onChange={(e) => setReportingLang(e.target.value as SupportedCiLanguage)}
+                className={INPUT_CLASS}
+              >
+                <option value="en">English (EN)</option>
+                <option value="hi">Hindi (HI)</option>
+                <option value="te">Telugu (TE)</option>
+                <option value="ta">Tamil (TA)</option>
+                <option value="kn">Kannada (KN)</option>
+                <option value="ml">Malayalam (ML)</option>
+              </select>
+            </div>
+            <div>
+              <InputLabel htmlFor="cfg-cust-lbl">Customer Terminology</InputLabel>
+              <input
+                id="cfg-cust-lbl"
+                value={customerLabel}
+                onChange={(e) => setCustomerLabel(e.target.value)}
+                placeholder="Account / Patient / Shipper"
+                className={INPUT_CLASS}
+              />
+            </div>
+            <div>
+              <InputLabel htmlFor="cfg-cohort">Min Cohort Threshold</InputLabel>
+              <input
+                id="cfg-cohort"
+                type="number"
+                min={2}
+                max={100}
+                value={minCohortSize}
+                onChange={(e) => setMinCohortSize(e.target.value)}
+                className={INPUT_CLASS}
+              />
+            </div>
+            <div>
+              <InputLabel htmlFor="cfg-ret">Retention Window (Days)</InputLabel>
+              <input
+                id="cfg-ret"
+                type="number"
+                min={30}
+                max={2555}
+                value={retentionDays}
+                onChange={(e) => setRetentionDays(e.target.value)}
+                className={INPUT_CLASS}
+              />
+            </div>
+          </div>
+
+          {/* Governance Workflow Controls */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-100 text-xs">
+            <label className="flex items-center gap-2.5 text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={requireCrmApproval}
+                onChange={(e) => setRequireCrmApproval(e.target.checked)}
+                className="rounded border-slate-300"
+              />
+              <span>Require human approval before publishing activities to MyMark CRM</span>
+            </label>
+            <label className="flex items-center gap-2.5 text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={requireRiqApproval}
+                onChange={(e) => setRequireRiqApproval(e.target.checked)}
+                className="rounded border-slate-300"
+              />
+              <span>Require human approval before handing off issues to MyMark ResolveIQ</span>
+            </label>
+          </div>
+
+          {/* Configured Categories & Routing Preview */}
+          {cfg && (
+            <div className="pt-3 border-t border-slate-100 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+              <div>
+                <p className="font-semibold text-slate-900 mb-1.5">
+                  Active Interaction Categories ({cfg.interactionCategories.length})
+                </p>
+                <p className="text-slate-600 leading-relaxed">
+                  {cfg.interactionCategories.map(formatLabel).join(' · ')}
+                </p>
+              </div>
+              <div>
+                <p className="font-semibold text-slate-900 mb-1.5">
+                  Policy Precedence Order
+                </p>
+                <p className="text-slate-600 font-mono text-[11px] leading-relaxed">
+                  {cfg.policyPrecedenceOrder.map(formatLabel).join(' > ')}
+                </p>
+              </div>
+            </div>
+          )}
+
+          <div className="flex justify-end">
+            <Button type="submit" variant="primary" size="sm" loading={busyAction === 'tenant_cfg'}>
+              <Save className="w-3.5 h-3.5" />
+              Save Organization Configuration
+            </Button>
+          </div>
+        </form>
+      </Panel>
+
+      {/* RBAC & Multi-Tenant Isolation Tester */}
+      <Panel>
+        <SectionHeader
+          title="Role Permissions & Tenant Isolation Controls"
+          description="Verify server-side RBAC enforcement and strict tenant data isolation."
+        />
+        <div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+          <div>
+            <InputLabel htmlFor="cfg-role">Active Session Role</InputLabel>
+            <select
+              id="cfg-role"
+              value={activeRole}
+              onChange={(e) => setActiveRole(e.target.value as CiRole)}
+              className={INPUT_CLASS}
+            >
+              <option value="tenant_admin">Tenant Admin (Full Config, Policies &amp; Approvals)</option>
+              <option value="ops_manager">Ops Manager (Ingest, Analyse &amp; Approvals)</option>
+              <option value="approver">Approver (Tier 3 Approvals &amp; Reviews)</option>
+              <option value="analyst">Analyst (Ingest &amp; Analyse — Cannot Approve Tier 3)</option>
+              <option value="reviewer">Reviewer (Review &amp; Analyse Only)</option>
+              <option value="auditor">Auditor (Read-Only + Audit Trail)</option>
+            </select>
+          </div>
+          <div>
+            <InputLabel htmlFor="cfg-tenant">Tenant Workspace Scope</InputLabel>
+            <select
+              id="cfg-tenant"
+              value={activeTenantId}
+              onChange={(e) => setActiveTenantId(e.target.value)}
+              className={INPUT_CLASS}
+            >
+              <option value="tenant_mymark_sandbox">
+                tenant_mymark_sandbox (Authorized Sandbox Tenant)
+              </option>
+              <option value="tenant_isolated_enterprise">
+                tenant_isolated_enterprise (Requires Verified Firebase Membership)
+              </option>
+            </select>
+          </div>
+        </div>
+      </Panel>
+
+      {/* Immutable Audit Trail */}
+      <Panel>
+        <SectionHeader
+          title="Immutable Append-Only Audit Trail"
+          description="Every ingestion, analysis, policy change, approval decision, handoff delivery, and configuration update is logged with actor, role, and outcome."
         />
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-slate-200/80 text-[11px] font-medium text-slate-500 uppercase tracking-wider">
-                <th className="py-3 px-5">Rule</th>
-                <th className="py-3 px-4">Domain</th>
-                <th className="py-3 px-4">Categories</th>
-                <th className="py-3 px-4">Target Dept</th>
-                <th className="py-3 px-5">SLA / Priority</th>
+              <tr className="border-b border-slate-200 text-slate-500 font-medium bg-slate-50/50">
+                <th className="py-2.5 px-4">Timestamp</th>
+                <th className="py-2.5 px-4">Actor &amp; Role</th>
+                <th className="py-2.5 px-4">Action &amp; Resource</th>
+                <th className="py-2.5 px-4">Outcome</th>
+                <th className="py-2.5 px-4">Details</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {(cfg?.routingRules || []).map((r) => (
-                <tr key={r.id}>
-                  <td className="py-3 px-5 font-medium text-slate-900">{r.name}</td>
-                  <td className="py-3 px-4 text-slate-600">{r.domain}</td>
-                  <td className="py-3 px-4 font-mono text-[11px] text-slate-600">
-                    {r.matchCategories.join(', ')}
-                  </td>
-                  <td className="py-3 px-4 font-medium text-slate-900">{r.targetDepartmentId}</td>
-                  <td className="py-3 px-5 font-mono text-slate-600">
-                    {r.slaHours}h · {r.priority.toUpperCase()}
+              {auditLogs.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-8 text-center text-slate-500">
+                    No audit entries recorded yet.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                auditLogs.slice(0, 40).map((entry) => (
+                  <tr key={entry.auditId}>
+                    <td className="py-2.5 px-4 font-mono text-[11px] text-slate-500 whitespace-nowrap tabular-nums">
+                      {formatShortDate(entry.timestamp)}
+                    </td>
+                    <td className="py-2.5 px-4">
+                      <p className="font-medium text-slate-900">{entry.actorEmail}</p>
+                      <p className="text-[11px] text-slate-500">{formatLabel(entry.actorRole)}</p>
+                    </td>
+                    <td className="py-2.5 px-4 font-mono text-[11px] text-slate-800">
+                      <p>{entry.action}</p>
+                      <p className="text-slate-400">
+                        {entry.resourceType}:{entry.resourceId}
+                      </p>
+                    </td>
+                    <td className="py-2.5 px-4">
+                      <StatusText
+                        tone={
+                          entry.outcome === 'success'
+                            ? 'ok'
+                            : entry.outcome === 'duplicate_ignored'
+                              ? 'warn'
+                              : 'error'
+                        }
+                        label={formatLabel(entry.outcome)}
+                      />
+                    </td>
+                    <td className="py-2.5 px-4 text-slate-600 leading-relaxed max-w-md">
+                      {entry.details}
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
-        </div>
-      </Panel>
-
-      {/* Append-Only Audit Trail */}
-      <Panel>
-        <SectionHeader
-          title="Append-Only Tenant Audit Trail"
-          description="Complete trace of ingestions, analyses, policy updates, approvals, executions, and blocks."
-        />
-        <div className="divide-y divide-slate-100 text-xs max-h-[420px] overflow-y-auto">
-          {auditLogs.length === 0 ? (
-            <p className="p-5 text-slate-500">No audit entries recorded yet.</p>
-          ) : (
-            auditLogs.slice(0, 40).map((log) => (
-              <div
-                key={log.logId}
-                className="px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-              >
-                <div className="space-y-0.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono font-semibold text-slate-900">{log.action}</span>
-                    <span className="text-[11px] text-slate-500">
-                      by {log.actorEmail} ({formatLabel(log.actorRole)})
-                    </span>
-                  </div>
-                  <p className="text-slate-600">{log.detail}</p>
-                </div>
-                <span className="font-mono text-[11px] text-slate-400 shrink-0">
-                  {formatShortDate(log.createdAt)}
-                </span>
-              </div>
-            ))
-          )}
         </div>
       </Panel>
     </div>

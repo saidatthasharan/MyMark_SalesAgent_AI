@@ -23,16 +23,18 @@ import {
 } from './src/types/domain';
 
 import { handleCiRequest } from './server/ciHandlers';
+import { createMciRouter } from './server/mciRoutes';
+import { MCI_GEMINI_MODEL } from './server/mciAnalyzer';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
-const APP_VERSION = '1.0.0-ci-mvp';
+const APP_VERSION = '2.0.0-mci';
 
 // Simple bounded in-memory sliding-window rate limiter per IP
 const rateWindowMap = new Map<string, { count: number; resetAt: number }>();
-const RATE_LIMIT_MAX = 60;
+const RATE_LIMIT_MAX = 120;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 
 function apiRateLimiter(req: Request, res: Response, next: NextFunction): void {
@@ -103,7 +105,7 @@ async function startServer(): Promise<void> {
   app.use(securityHeaders);
   app.use(
     express.json({
-      limit: '100kb',
+      limit: '250kb',
       verify: (req, _res, buf) => {
         (req as Request & { rawBody?: string }).rawBody = buf.toString('utf8');
       },
@@ -117,17 +119,20 @@ async function startServer(): Promise<void> {
     res.json({
       status: geminiConfigured ? 'ok' : 'degraded',
       product: 'MyMark Conversation Intelligence',
-      category: 'Post-Interaction Intelligence & Workflow Orchestration',
+      tagline: 'Turn customer conversations into evidence-backed intelligence and actionable business outcomes.',
       timestamp: new Date().toISOString(),
-      version: APP_VERSION,
+      version: '2.1.0-ci',
       geminiConfigured,
-      defaultModel: 'gemini-2.5-flash',
+      defaultModel: 'gemini-4-hydrogen',
       environment: process.env.NODE_ENV || 'development',
       mmiSupportedLanguages: VALID_LANG_CODES,
     });
   });
 
-  // 1b. MyMark Conversation Intelligence (CI) authenticated & webhook routes
+  // 1a. MyMark Customer Intelligence (MCI) Enterprise Platform API
+  app.use('/api/mci', apiRateLimiter, createMciRouter());
+
+  // 1b. Legacy Conversation Intelligence (CI) authenticated & webhook routes
   app.use('/api/ci', apiRateLimiter, async (req: Request, res: Response) => {
     const subPath = req.path || '/';
     const rawBody = (req as Request & { rawBody?: string }).rawBody ?? JSON.stringify(req.body ?? {});

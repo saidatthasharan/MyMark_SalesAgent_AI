@@ -1,22 +1,20 @@
-import crypto from 'crypto';
+// ============================================================================
+// MyMark Conversation Intelligence — Company Policy & Knowledge Engine
+// Enforces:
+//   - Only APPROVED policies within valid effective/expiry dates are applied
+//   - Draft, Expired, and Superseded policies are explicitly skipped & logged
+//   - Configurable Precedence Hierarchy
+//   - Automatic Policy Conflict Detection & Policy Gap Detection
+//   - Supports multi-industry approved policies (SaaS, Healthcare, Logistics,
+//     Billing, Privacy, Sales, and Financial Services QA fixtures)
+// ============================================================================
+
 import {
-  EvidenceReference,
   PolicyConflict,
   PolicyDocument,
   PolicyEvaluationResult,
   PolicyPrecedenceLevel,
-  TenantConfig,
 } from '../src/types/ci';
-
-export interface PolicyEvaluationContext {
-  businessDomain: string;
-  issueCategory: string;
-  keywords: string[];
-  hasExistingApplication: boolean;
-  slaBreached: boolean;
-  consentNoticeProvided: boolean;
-  redactionCount: number;
-}
 
 const DEFAULT_PRECEDENCE: PolicyPrecedenceLevel[] = [
   'regulatory',
@@ -28,468 +26,485 @@ const DEFAULT_PRECEDENCE: PolicyPrecedenceLevel[] = [
 ];
 
 export function createSeedPolicies(tenantId: string): PolicyDocument[] {
-  const uploadedAt = '2026-01-15T09:00:00.000Z';
+  const now = new Date().toISOString();
   return [
+    // --- Multi-Industry Primary Approved Policies ---
     {
-      docId: 'POL-LOAN-APP-04',
+      docId: 'POL-SAAS-SLA-01',
       tenantId,
-      title: 'Personal Loan Application & Document Verification Support SOP (Sandbox Demo)',
-      category: 'application_support',
-      owner: 'Head of Loan Operations',
-      department: 'Application Support',
-      version: '2.1',
-      effectiveDate: '2026-01-01T00:00:00.000Z',
-      expiryDate: '2028-12-31T23:59:59.000Z',
-      approvalStatus: 'approved',
-      approvedBy: 'sds.inaganti@gmail.com',
-      approvedAt: '2026-01-10T10:30:00.000Z',
-      precedenceLevel: 'department_sop',
-      geography: 'India',
-      businessUnit: 'Retail Lending',
-      sourceRef: 'sandbox-policies/POL-LOAN-APP-04-v2.1.md',
-      accessClassification: 'internal',
-      uploadedAt,
-      sections: [
-        {
-          clauseId: '4.1',
-          heading: 'Existing Application Support Routing',
-          body: 'When a customer with an existing loan application enquires about submitted documents, verification status, or processing delays, classify the interaction as Application Support and route directly to the Application Support queue. Do NOT route existing applicants to Sales Qualification.',
-          requiredDepartment: 'Application Support',
-          applicableDomains: ['Financial Services — Personal Loans', 'application_support'],
-        },
-        {
-          clauseId: '4.2',
-          heading: 'Document Verification 48-Hour SLA Escalation',
-          body: 'Standard document verification turnaround is 48 hours from confirmed document receipt in ERP. If elapsed time exceeds 48 hours without an open support case, prepare an urgent Application Support case for human approval and notify the Document Verification Desk.',
-          slaHours: 48,
-          requiredDepartment: 'Application Support',
-          applicableDomains: ['Financial Services — Personal Loans', 'application_support'],
-        },
-        {
-          clauseId: '4.3',
-          heading: 'Prohibited Autonomous Credit Decisions',
-          body: 'Post-interaction systems must NEVER autonomously approve or reject a loan, promise sanction or disbursement timelines, or alter interest rates/pricing. All credit determinations remain exclusively with authorised underwriters.',
-          prohibitedActions: ['approve_loan', 'reject_loan', 'make_credit_decision', 'promise_financial_terms'],
-          applicableDomains: ['Financial Services — Personal Loans', 'application_support'],
-        },
-      ],
-    },
-    {
-      docId: 'POL-LOAN-APP-04-V1',
-      tenantId,
-      title: 'Personal Loan Document Support SOP — Legacy Version (Expired Sandbox Demo)',
-      category: 'application_support',
-      owner: 'Head of Loan Operations',
-      department: 'Application Support',
-      version: '1.0',
-      effectiveDate: '2024-01-01T00:00:00.000Z',
-      expiryDate: '2025-12-31T23:59:59.000Z',
-      approvalStatus: 'expired',
-      approvedBy: 'legacy-ops@sandbox.mymark.local',
-      approvedAt: '2024-01-01T08:00:00.000Z',
-      precedenceLevel: 'department_sop',
-      geography: 'India',
-      businessUnit: 'Retail Lending',
-      sourceRef: 'sandbox-policies/POL-LOAN-APP-04-v1.0.md',
-      accessClassification: 'internal',
-      uploadedAt: '2024-01-01T08:00:00.000Z',
-      sections: [
-        {
-          clauseId: '4.2',
-          heading: 'Legacy 72-Hour SLA',
-          body: 'Legacy SOP allowed 72 hours for document verification before escalation. Superseded by v2.1.',
-          slaHours: 72,
-          requiredDepartment: 'Application Support',
-        },
-      ],
-    },
-    {
-      docId: 'POL-LOAN-APP-04-DRAFT',
-      tenantId,
-      title: 'Personal Loan Express 24h Verification Proposal (Draft — Unapproved)',
-      category: 'application_support',
-      owner: 'Process Innovation Team',
-      department: 'Application Support',
-      version: '2.2-draft',
-      effectiveDate: '2026-01-01T00:00:00.000Z',
-      expiryDate: '2028-12-31T23:59:59.000Z',
-      approvalStatus: 'draft',
-      precedenceLevel: 'department_sop',
-      geography: 'India',
-      businessUnit: 'Retail Lending',
-      sourceRef: 'sandbox-policies/POL-LOAN-APP-04-v2.2-draft.md',
-      accessClassification: 'internal',
-      uploadedAt,
-      sections: [
-        {
-          clauseId: '4.2',
-          heading: 'Proposed 24-Hour Express SLA',
-          body: 'UNAPPROVED DRAFT: Proposed 24-hour document verification SLA. Must not be applied until formally approved.',
-          slaHours: 24,
-          requiredDepartment: 'Application Support',
-        },
-      ],
-    },
-    {
-      docId: 'POL-BILLING-02',
-      tenantId,
-      title: 'Billing Dispute & Duplicate Charge Resolution Policy (Sandbox Demo)',
-      category: 'billing_dispute',
-      owner: 'VP Finance Operations',
-      department: 'Billing & Disputes',
-      version: '1.3',
-      effectiveDate: '2026-01-01T00:00:00.000Z',
-      expiryDate: '2028-12-31T23:59:59.000Z',
-      approvalStatus: 'approved',
-      approvedBy: 'sds.inaganti@gmail.com',
-      approvedAt: '2026-01-12T11:00:00.000Z',
+      title: 'Enterprise SaaS Technical & SSO Incident SLA Policy',
+      version: '2.0',
+      industryTag: 'Enterprise SaaS',
+      category: 'technical_escalation',
+      department: 'Technical Support Engineering',
+      owner: 'VP Reliability & Support',
       precedenceLevel: 'corporate_policy',
-      geography: 'India',
-      businessUnit: 'Enterprise Operations',
-      sourceRef: 'sandbox-policies/POL-BILLING-02-v1.3.md',
-      accessClassification: 'internal',
-      uploadedAt,
+      approvalStatus: 'approved',
+      effectiveDate: '2026-01-01T00:00:00.000Z',
+      expiryDate: '2027-12-31T23:59:59.000Z',
+      jurisdiction: 'Global',
+      updatedAt: now,
+      sections: [
+        {
+          clauseId: '1.1',
+          heading: '4-Hour Production Incident & SSO SLA',
+          body: 'Production SSO, API, or sync incidents affecting enterprise accounts carry a 4-hour SLA. Confirmed breaches require immediate handoff to MyMark ResolveIQ for Tier-2 Engineering resolution and an executive account activity note in MyMark CRM.',
+          slaHours: 4,
+          requiredDepartment: 'Technical Support Engineering',
+          allowedActionTypes: [
+            'create_internal_summary',
+            'route_to_department_queue',
+            'handoff_resolveiq_issue',
+            'publish_crm_activity',
+          ],
+        },
+        {
+          clauseId: '1.2',
+          heading: 'No Automated SLA Credit Commitments',
+          body: 'Automated post-interaction workflows may not promise SLA service credits or contract concessions without finance/legal approval.',
+          prohibitedActions: ['issue_financial_commitment', 'approve_credit_or_refund'],
+        },
+      ],
+    },
+    {
+      docId: 'POL-HEALTH-PHI-01',
+      tenantId,
+      title: 'Healthcare Clinical Interface & PHI Governance Policy',
+      version: '1.4',
+      industryTag: 'Healthcare & HealthTech',
+      category: 'ehr_integration_support',
+      department: 'Clinical Systems Engineering',
+      owner: 'Chief Compliance & Privacy Officer',
+      precedenceLevel: 'regulatory',
+      approvalStatus: 'approved',
+      effectiveDate: '2026-01-01T00:00:00.000Z',
+      expiryDate: '2027-12-31T23:59:59.000Z',
+      jurisdiction: 'Global / Healthcare',
+      updatedAt: now,
       sections: [
         {
           clauseId: '2.1',
-          heading: 'Billing Dispute Triage SLA',
-          body: 'Route duplicate charge, invoice discrepancy, or refund requests to Billing & Disputes within 24 hours with verified order or invoice ID.',
-          slaHours: 24,
-          requiredDepartment: 'Billing & Disputes',
+          heading: '8-Hour Diagnostic & EHR Interface SLA',
+          body: 'Delayed HL7/FHIR diagnostic feeds or outpatient lab sync failures carry an 8-hour SLA and must be handed off to Clinical Systems Engineering via MyMark ResolveIQ with redacted evidence only.',
+          slaHours: 8,
+          requiredDepartment: 'Clinical Systems Engineering',
+          allowedActionTypes: [
+            'create_internal_summary',
+            'route_to_department_queue',
+            'handoff_resolveiq_issue',
+            'publish_crm_activity',
+          ],
         },
         {
           clauseId: '2.2',
+          heading: 'Mandatory PHI Redaction Before Downstream Sync',
+          body: 'No unredacted patient identifiers may be transmitted to external CRM or ResolveIQ payloads.',
+          prohibitedActions: ['issue_financial_commitment'],
+        },
+      ],
+    },
+    {
+      docId: 'POL-LOGISTICS-01',
+      tenantId,
+      title: 'Cold-Chain & Freight Exception Escalation SOP',
+      version: '1.3',
+      industryTag: 'Logistics & Supply Chain',
+      category: 'shipment_exception',
+      department: 'Freight Control Tower',
+      owner: 'Director of Supply Chain Operations',
+      precedenceLevel: 'business_unit',
+      approvalStatus: 'approved',
+      effectiveDate: '2026-01-01T00:00:00.000Z',
+      expiryDate: '2027-12-31T23:59:59.000Z',
+      jurisdiction: 'India / Cross-Border',
+      updatedAt: now,
+      sections: [
+        {
+          clauseId: '3.1',
+          heading: '12-Hour Consignment Hold & Cold-Chain SLA',
+          body: 'Shipments held beyond 12 hours or reporting cold-chain temperature alerts must be routed to Freight Control Tower and handed off to MyMark ResolveIQ for dispatch remediation.',
+          slaHours: 12,
+          requiredDepartment: 'Freight Control Tower',
+          allowedActionTypes: [
+            'create_internal_summary',
+            'route_to_department_queue',
+            'handoff_resolveiq_issue',
+            'publish_crm_activity',
+          ],
+        },
+      ],
+    },
+
+    // --- Cross-Industry Billing, Privacy & Sales Policies (Preserved) ---
+    {
+      docId: 'POL-BILLING-02',
+      tenantId,
+      title: 'Billing Dispute & Duplicate Charge Reconciliation Policy',
+      version: '1.2',
+      industryTag: 'Cross-Industry',
+      category: 'billing_dispute',
+      department: 'Billing Operations',
+      owner: 'Finance Operations Head',
+      precedenceLevel: 'corporate_policy',
+      approvalStatus: 'approved',
+      effectiveDate: '2026-01-01T00:00:00.000Z',
+      expiryDate: '2027-12-31T23:59:59.000Z',
+      jurisdiction: 'Global',
+      updatedAt: now,
+      sections: [
+        {
+          clauseId: '3.1',
+          heading: '24-Hour Dispute Triage',
+          body: 'Disputed invoices or duplicate auto-debits must be routed to Billing Operations for reconciliation within 24 hours and handed off to MyMark ResolveIQ with invoice evidence.',
+          slaHours: 24,
+          requiredDepartment: 'Billing Operations',
+          allowedActionTypes: [
+            'create_internal_summary',
+            'route_to_department_queue',
+            'handoff_resolveiq_issue',
+            'create_sandbox_crm_case',
+            'publish_crm_activity',
+          ],
+        },
+        {
+          clauseId: '3.2',
           heading: 'Restricted Refund Execution',
-          body: 'Automated post-interaction workflows may create an approval-gated billing review case, but must NEVER execute a payment or issue a refund autonomously.',
-          prohibitedActions: ['execute_payment', 'issue_refund'],
+          body: 'Automated post-interaction workflows are strictly prohibited from executing refunds, fee waivers, or financial adjustments.',
+          prohibitedActions: ['approve_credit_or_refund', 'issue_financial_commitment'],
         },
       ],
     },
     {
       docId: 'POL-PRIVACY-01',
       tenantId,
-      title: 'Customer Data Redaction, Recording Notice & Evidence Integrity Policy',
-      category: 'privacy_compliance',
-      owner: 'Chief Information Security Officer',
-      department: 'Risk & Compliance',
+      title: 'Customer Identity Verification & Consent Protection Standard',
       version: '3.0',
-      effectiveDate: '2025-11-01T00:00:00.000Z',
-      expiryDate: '2029-12-31T23:59:59.000Z',
-      approvalStatus: 'approved',
-      approvedBy: 'sds.inaganti@gmail.com',
-      approvedAt: '2025-11-01T09:00:00.000Z',
+      industryTag: 'Cross-Industry',
+      category: 'privacy_compliance',
+      department: 'Compliance & Privacy',
+      owner: 'Chief Privacy Officer',
       precedenceLevel: 'regulatory',
-      geography: 'India',
-      businessUnit: 'All Business Units',
-      sourceRef: 'sandbox-policies/POL-PRIVACY-01-v3.0.md',
-      accessClassification: 'restricted',
-      uploadedAt,
+      approvalStatus: 'approved',
+      effectiveDate: '2025-06-01T00:00:00.000Z',
+      expiryDate: '2028-06-01T00:00:00.000Z',
+      jurisdiction: 'Global / India DPDP',
+      updatedAt: now,
       sections: [
         {
           clauseId: '1.1',
-          heading: 'Sensitive Credential & PII Protection',
-          body: 'Sensitive credentials (OTP, PIN, passwords, card numbers, PAN, Aadhaar) must be redacted before AI processing while preserving original transcript evidence under restricted audit access.',
+          heading: 'No Auto-Linking on Ambiguous Common Names',
+          body: 'Post-interaction records must never auto-link to a customer account using name alone when multiple CRM records exist or no verified identifier is present. Ambiguous records must be routed to human verification.',
+          requiredDepartment: 'Operations Review Queue',
         },
         {
           clauseId: '1.2',
-          heading: 'Recording Notice Verification',
-          body: 'Every ingested interaction must record whether recording notice/consent metadata was captured by the originating channel. Missing consent must be flagged for compliance review.',
+          heading: 'PII Redaction Mandatory Prior to Model Processing',
+          body: 'Phone numbers, PAN, Aadhaar, email addresses, and account numbers must be masked before model analysis or executive summaries.',
         },
       ],
     },
     {
       docId: 'POL-SALES-QUAL-01',
       tenantId,
-      title: 'New Prospect Inquiry Qualification Policy (Sandbox Demo)',
+      title: 'New Commercial Inquiry Routing Policy',
+      version: '1.0',
+      industryTag: 'Cross-Industry',
       category: 'new_sales_inquiry',
-      owner: 'Head of Sales Operations',
-      department: 'Sales Operations',
-      version: '1.2',
-      effectiveDate: '2026-01-01T00:00:00.000Z',
-      expiryDate: '2028-12-31T23:59:59.000Z',
+      department: 'Commercial Advisory',
+      owner: 'Head of Revenue Operations',
+      precedenceLevel: 'business_unit',
       approvalStatus: 'approved',
-      approvedBy: 'sds.inaganti@gmail.com',
-      approvedAt: '2026-01-12T11:30:00.000Z',
-      precedenceLevel: 'department_sop',
-      geography: 'India',
-      businessUnit: 'Commercial',
-      sourceRef: 'sandbox-policies/POL-SALES-QUAL-01-v1.2.md',
-      accessClassification: 'internal',
-      uploadedAt,
+      effectiveDate: '2026-01-01T00:00:00.000Z',
+      expiryDate: '2027-12-31T23:59:59.000Z',
+      jurisdiction: 'Global',
+      updatedAt: now,
       sections: [
         {
-          clauseId: '3.1',
-          heading: 'New Sales Lead Eligibility',
-          body: 'Route to Sales Operations ONLY when the customer expresses interest in purchasing a new product or service and has no active application or unresolved support issue for that product.',
-          slaHours: 24,
-          requiredDepartment: 'Sales Operations',
+          clauseId: '1.1',
+          heading: 'Only Unprompted New Requests Route to Commercial Advisory',
+          body: 'Only interactions expressing explicit intent to purchase a new product or expand commercial scope may be classified as commercial leads and published to MyMark CRM. Existing customer service issues must never be misclassified as sales leads.',
+          requiredDepartment: 'Commercial Advisory',
+        },
+      ],
+    },
+
+    // --- Financial Services QA Fixture Policies (Preserved for Regression & Policy-Conflict Tests) ---
+    {
+      docId: 'POL-LOAN-APP-04',
+      tenantId,
+      title: 'Application Document Verification SLA & Escalation SOP',
+      version: '2.1',
+      industryTag: 'Banking & Financial Services',
+      category: 'application_support',
+      department: 'Application Support',
+      owner: 'Head of Retail Operations',
+      precedenceLevel: 'corporate_policy',
+      approvalStatus: 'approved',
+      effectiveDate: '2026-01-01T00:00:00.000Z',
+      expiryDate: '2027-12-31T23:59:59.000Z',
+      jurisdiction: 'India',
+      updatedAt: now,
+      sections: [
+        {
+          clauseId: '4.1',
+          heading: '48-Hour Document Verification SLA',
+          body: 'Once an applicant uploads required KYC and income documents, verification must complete within 48 business hours. Breaches beyond 48 hours require priority routing to Application Support.',
+          slaHours: 48,
+          requiredDepartment: 'Application Support',
+          allowedActionTypes: [
+            'create_internal_summary',
+            'route_to_department_queue',
+            'create_sandbox_crm_case',
+            'handoff_resolveiq_issue',
+            'publish_crm_activity',
+          ],
+        },
+        {
+          clauseId: '4.2',
+          heading: 'Prohibition on Unauthorised Credit or Rate Commitments',
+          body: 'AI analysis or support workflows must NEVER promise approval, guaranteed disbursal, or interest-rate discounts.',
+          prohibitedActions: ['issue_financial_commitment', 'approve_credit_or_refund'],
+        },
+      ],
+    },
+    {
+      docId: 'POL-LOAN-APP-04-V1',
+      tenantId,
+      title: 'Legacy 7-Day Document Verification Guideline (Expired)',
+      version: '1.0',
+      industryTag: 'Banking & Financial Services',
+      category: 'application_support',
+      department: 'Application Support',
+      owner: 'Operations Archive',
+      precedenceLevel: 'department_sop',
+      approvalStatus: 'expired',
+      effectiveDate: '2023-01-01T00:00:00.000Z',
+      expiryDate: '2024-12-31T23:59:59.000Z',
+      jurisdiction: 'India',
+      updatedAt: '2024-12-31T00:00:00.000Z',
+      sections: [
+        {
+          clauseId: '1.1',
+          heading: 'Legacy 168-Hour SLA',
+          body: 'Historical 7-day verification window. Superseded and expired; MUST NOT be applied.',
+          slaHours: 168,
+        },
+      ],
+    },
+    {
+      docId: 'POL-LOAN-APP-04-DRAFT',
+      tenantId,
+      title: 'Proposed 12-Hour Express Verification Draft (Unapproved)',
+      version: '3.0-draft',
+      industryTag: 'Banking & Financial Services',
+      category: 'application_support',
+      department: 'Application Support',
+      owner: 'Operations Strategy',
+      precedenceLevel: 'corporate_policy',
+      approvalStatus: 'draft',
+      effectiveDate: '2026-05-01T00:00:00.000Z',
+      expiryDate: '2028-05-01T00:00:00.000Z',
+      jurisdiction: 'India',
+      updatedAt: now,
+      sections: [
+        {
+          clauseId: '1.1',
+          heading: 'Draft 12-Hour SLA',
+          body: 'Draft proposal not yet approved by Risk & Compliance. MUST NOT be applied.',
+          slaHours: 12,
         },
       ],
     },
   ];
 }
 
-function getPrecedenceRank(
-  level: PolicyPrecedenceLevel,
-  order: PolicyPrecedenceLevel[]
-): number {
-  const idx = order.indexOf(level);
-  return idx === -1 ? order.length : idx;
+export function isPolicyEffectiveNow(doc: PolicyDocument, referenceDate = new Date()): boolean {
+  const effective = new Date(doc.effectiveDate).getTime();
+  const expiry = new Date(doc.expiryDate).getTime();
+  const now = referenceDate.getTime();
+  return now >= effective && now <= expiry;
 }
 
-/**
- * Evaluates tenant policies strictly enforcing:
- * 1. approvalStatus === 'approved'
- * 2. effectiveDate <= now <= expiryDate
- * 3. Tenant-configured precedence order
- * 4. Explicit conflict detection & missing-policy gap surfacing
- */
-export function evaluatePoliciesForInteraction(
-  policies: PolicyDocument[],
-  tenantConfig: TenantConfig,
-  context: PolicyEvaluationContext,
-  interactionId: string,
-  nowIso: string = new Date().toISOString()
-): { evaluation: PolicyEvaluationResult; evidenceItems: EvidenceReference[] } {
-  const nowMs = Date.parse(nowIso);
-  const precedenceOrder =
-    tenantConfig.policyPrecedenceOrder.length > 0
-      ? tenantConfig.policyPrecedenceOrder
-      : DEFAULT_PRECEDENCE;
+export function evaluatePoliciesForInteraction(params: {
+  policies: PolicyDocument[];
+  issueCategory: string;
+  precedenceOrder?: PolicyPrecedenceLevel[];
+  erpElapsedHours?: number;
+  erpSlaBreached?: boolean;
+  referenceDate?: Date;
+}): PolicyEvaluationResult {
+  const {
+    policies,
+    issueCategory,
+    precedenceOrder = DEFAULT_PRECEDENCE,
+    erpElapsedHours,
+    erpSlaBreached,
+    referenceDate = new Date(),
+  } = params;
 
-  const skippedNonActivePolicies: PolicyEvaluationResult['skippedNonActivePolicies'] = [];
-  const eligiblePolicies: PolicyDocument[] = [];
+  const relevantCategories = new Set([issueCategory, 'privacy_compliance']);
+  const skippedPolicies: PolicyEvaluationResult['skippedPolicies'] = [];
+  const activeDocs: PolicyDocument[] = [];
 
   for (const doc of policies) {
-    if (doc.tenantId !== tenantConfig.tenantId) continue;
+    if (!relevantCategories.has(doc.category)) {
+      continue;
+    }
 
     if (doc.approvalStatus === 'draft') {
-      skippedNonActivePolicies.push({
+      skippedPolicies.push({
         docId: doc.docId,
-        title: doc.title,
         version: doc.version,
-        reason: 'draft',
+        title: doc.title,
+        reason: 'draft_unapproved',
       });
       continue;
     }
+
     if (doc.approvalStatus === 'superseded') {
-      skippedNonActivePolicies.push({
+      skippedPolicies.push({
         docId: doc.docId,
-        title: doc.title,
         version: doc.version,
+        title: doc.title,
         reason: 'superseded',
       });
       continue;
     }
-    if (doc.approvalStatus === 'expired') {
-      skippedNonActivePolicies.push({
+
+    if (doc.approvalStatus === 'expired' || !isPolicyEffectiveNow(doc, referenceDate)) {
+      skippedPolicies.push({
         docId: doc.docId,
-        title: doc.title,
         version: doc.version,
+        title: doc.title,
         reason: 'expired',
       });
       continue;
     }
 
-    const effMs = Date.parse(doc.effectiveDate);
-    const expMs = Date.parse(doc.expiryDate);
-    if (!Number.isNaN(effMs) && nowMs < effMs) {
-      skippedNonActivePolicies.push({
-        docId: doc.docId,
-        title: doc.title,
-        version: doc.version,
-        reason: 'future_effective',
-      });
-      continue;
-    }
-    if (!Number.isNaN(expMs) && nowMs > expMs) {
-      skippedNonActivePolicies.push({
-        docId: doc.docId,
-        title: doc.title,
-        version: doc.version,
-        reason: 'expired',
-      });
-      continue;
-    }
-
-    eligiblePolicies.push(doc);
+    activeDocs.push(doc);
   }
 
-  // Sort eligible policies by precedence order
-  eligiblePolicies.sort(
-    (a, b) =>
-      getPrecedenceRank(a.precedenceLevel, precedenceOrder) -
-      getPrecedenceRank(b.precedenceLevel, precedenceOrder)
-  );
+  // Sort active approved docs by precedence order (lower index = higher authority)
+  const rankOf = (level: PolicyPrecedenceLevel): number => {
+    const idx = precedenceOrder.indexOf(level);
+    return idx === -1 ? 99 : idx;
+  };
+  activeDocs.sort((a, b) => rankOf(a.precedenceLevel) - rankOf(b.precedenceLevel));
+
+  // Detect conflicts among active approved docs of the SAME issueCategory
+  const categoryDocs = activeDocs.filter((d) => d.category === issueCategory);
+  const conflicts: PolicyConflict[] = [];
+
+  for (let i = 0; i < categoryDocs.length; i += 1) {
+    for (let j = i + 1; j < categoryDocs.length; j += 1) {
+      const a = categoryDocs[i];
+      const b = categoryDocs[j];
+      const slaA = a.sections.find((s) => typeof s.slaHours === 'number')?.slaHours;
+      const slaB = b.sections.find((s) => typeof s.slaHours === 'number')?.slaHours;
+
+      if (typeof slaA === 'number' && typeof slaB === 'number' && slaA !== slaB) {
+        const rankA = rankOf(a.precedenceLevel);
+        const rankB = rankOf(b.precedenceLevel);
+        if (rankA === rankB) {
+          conflicts.push({
+            conflictId: `conf_${a.docId}_${b.docId}`,
+            policyA: {
+              docId: a.docId,
+              version: a.version,
+              title: a.title,
+              precedenceLevel: a.precedenceLevel,
+            },
+            policyB: {
+              docId: b.docId,
+              version: b.version,
+              title: b.title,
+              precedenceLevel: b.precedenceLevel,
+            },
+            conflictField: 'slaHours',
+            detail: `Peer-precedence conflict (${a.precedenceLevel}): ${a.docId} mandates ${slaA}h SLA while ${b.docId} mandates ${slaB}h SLA. Escalate for human compliance review.`,
+            resolutionStatus: 'unresolved_requires_human_review',
+          });
+        } else {
+          const winner = rankA < rankB ? a : b;
+          conflicts.push({
+            conflictId: `conf_${a.docId}_${b.docId}`,
+            policyA: {
+              docId: a.docId,
+              version: a.version,
+              title: a.title,
+              precedenceLevel: a.precedenceLevel,
+            },
+            policyB: {
+              docId: b.docId,
+              version: b.version,
+              title: b.title,
+              precedenceLevel: b.precedenceLevel,
+            },
+            conflictField: 'slaHours',
+            detail: `SLA discrepancy (${slaA}h vs ${slaB}h) resolved by precedence hierarchy: ${winner.docId} (${winner.precedenceLevel}) takes authority.`,
+            resolutionStatus: 'resolved_by_precedence',
+            winningDocId: winner.docId,
+          });
+        }
+      }
+    }
+  }
 
   const appliedPolicies: PolicyEvaluationResult['appliedPolicies'] = [];
-  const evidenceItems: EvidenceReference[] = [];
-  const matchedDomainPolicies: PolicyDocument[] = [];
+  let slaTargetHours: number | undefined;
 
-  const lowerKeywords = context.keywords.map((k) => k.toLowerCase());
-
-  for (const doc of eligiblePolicies) {
-    const categoryMatches = doc.category === context.issueCategory;
-    const isPrivacyRelevant =
-      doc.category === 'privacy_compliance' &&
-      (!context.consentNoticeProvided || context.redactionCount > 0);
-    const keywordMatches = doc.sections.some((s) =>
-      lowerKeywords.some(
-        (kw) =>
-          kw.length >= 4 &&
-          (s.body.toLowerCase().includes(kw) || s.heading.toLowerCase().includes(kw))
-      )
-    );
-
-    // Do not apply new_sales_inquiry policy to existing application/support cases
-    if (doc.category === 'new_sales_inquiry' && context.hasExistingApplication) {
-      continue;
-    }
-
-    if (!categoryMatches && !isPrivacyRelevant && !keywordMatches) {
-      continue;
-    }
-
-    if (categoryMatches) {
-      matchedDomainPolicies.push(doc);
-    }
-
-    for (const section of doc.sections) {
-      // Only include relevant clauses
-      const includeClause =
-        categoryMatches ||
-        (doc.category === 'privacy_compliance' &&
-          ((section.clauseId === '1.1' && context.redactionCount > 0) ||
-            (section.clauseId === '1.2' && !context.consentNoticeProvided))) ||
-        lowerKeywords.some(
-          (kw) =>
-            kw.length >= 4 &&
-            (section.body.toLowerCase().includes(kw) ||
-              section.heading.toLowerCase().includes(kw))
-        );
-
-      if (!includeClause) continue;
-
-      const evidenceId = `ev_pol_${crypto
-        .createHash('sha1')
-        .update(`${interactionId}:${doc.docId}:${doc.version}:${section.clauseId}`)
-        .digest('hex')
-        .slice(0, 8)}`;
-
+  for (const doc of activeDocs) {
+    for (const sec of doc.sections) {
+      if (
+        doc.category === issueCategory &&
+        slaTargetHours === undefined &&
+        typeof sec.slaHours === 'number'
+      ) {
+        slaTargetHours = sec.slaHours;
+      }
       appliedPolicies.push({
         docId: doc.docId,
-        title: doc.title,
         version: doc.version,
-        clauseId: section.clauseId,
+        title: doc.title,
+        clauseId: sec.clauseId,
+        clauseHeading: sec.heading,
         precedenceLevel: doc.precedenceLevel,
-        excerpt: `${section.heading}: ${section.body}`,
-        slaHours: section.slaHours,
-        evidenceId,
-      });
-
-      evidenceItems.push({
-        evidenceId,
-        interactionId,
-        tenantId: tenantConfig.tenantId,
-        sourceType: 'policy_clause',
-        classification: 'policy_requirement',
-        verificationStatus: 'verified',
-        label: `${doc.docId} v${doc.version} §${section.clauseId}`,
-        excerpt: `${section.heading}: ${section.body}`,
-        policyDocId: doc.docId,
-        policyVersion: doc.version,
-        policyClause: section.clauseId,
-        retrievedAt: nowIso,
+        summary: sec.body,
       });
     }
   }
 
-  // Detect conflicts between active applied policies (contradictory SLA hours or target departments)
-  const conflicts: PolicyConflict[] = [];
-  const slaEntries = appliedPolicies.filter((p) => typeof p.slaHours === 'number');
-  for (let i = 0; i < slaEntries.length; i++) {
-    for (let j = i + 1; j < slaEntries.length; j++) {
-      const a = slaEntries[i];
-      const b = slaEntries[j];
-      if (a.docId !== b.docId && a.slaHours !== b.slaHours) {
-        conflicts.push({
-          conflictId: `conf_sla_${a.docId}_${b.docId}`,
-          description: `Conflicting active SLA policies: ${a.docId} v${a.version} (§${a.clauseId}) specifies ${a.slaHours}h while ${b.docId} v${b.version} (§${b.clauseId}) specifies ${b.slaHours}h. Precedence order favours ${a.docId} (${a.precedenceLevel}), but human policy confirmation is required.`,
-          docA: {
-            docId: a.docId,
-            title: a.title,
-            version: a.version,
-            clauseId: a.clauseId,
-            precedenceLevel: a.precedenceLevel,
-          },
-          docB: {
-            docId: b.docId,
-            title: b.title,
-            version: b.version,
-            clauseId: b.clauseId,
-            precedenceLevel: b.precedenceLevel,
-          },
-          requiresHumanReview: true,
-        });
-      }
-    }
-  }
+  const policyGapDetected = categoryDocs.length === 0;
+  const policyGapMessage = policyGapDetected
+    ? `No approved, effective company policy exists for category "${issueCategory}". Flagged as Policy Gap for compliance review; no ungrounded policy rule invented.`
+    : undefined;
 
-  // Detect department routing conflicts across distinct active policies
-  const deptSpecs: { doc: PolicyDocument; clauseId: string; dept: string }[] = [];
-  for (const doc of matchedDomainPolicies) {
-    for (const sec of doc.sections) {
-      if (sec.requiredDepartment) {
-        deptSpecs.push({ doc, clauseId: sec.clauseId, dept: sec.requiredDepartment });
-      }
-    }
-  }
-  for (let i = 0; i < deptSpecs.length; i++) {
-    for (let j = i + 1; j < deptSpecs.length; j++) {
-      const a = deptSpecs[i];
-      const b = deptSpecs[j];
-      if (a.doc.docId !== b.doc.docId && a.dept !== b.dept) {
-        conflicts.push({
-          conflictId: `conf_dept_${a.doc.docId}_${b.doc.docId}`,
-          description: `Conflicting department ownership: ${a.doc.docId} v${a.doc.version} routes to "${a.dept}" while ${b.doc.docId} v${b.doc.version} routes to "${b.dept}".`,
-          docA: {
-            docId: a.doc.docId,
-            title: a.doc.title,
-            version: a.doc.version,
-            clauseId: a.clauseId,
-            precedenceLevel: a.doc.precedenceLevel,
-          },
-          docB: {
-            docId: b.doc.docId,
-            title: b.doc.title,
-            version: b.doc.version,
-            clauseId: b.clauseId,
-            precedenceLevel: b.doc.precedenceLevel,
-          },
-          requiresHumanReview: true,
-        });
-      }
-    }
-  }
+  const slaBreachedConfirmed = Boolean(
+    erpSlaBreached ||
+      (typeof slaTargetHours === 'number' &&
+        typeof erpElapsedHours === 'number' &&
+        erpElapsedHours > slaTargetHours)
+  );
 
-  // Missing policy gap detection
-  const missingPolicyGaps: string[] = [];
-  if (matchedDomainPolicies.length === 0) {
-    missingPolicyGaps.push(
-      `No approved, effective company policy found for category "${context.issueCategory}" in domain "${context.businessDomain}". Human review required before automated workflow action.`
-    );
-  }
+  const skippedNonActivePolicies: PolicyEvaluationResult['skippedNonActivePolicies'] =
+    skippedPolicies.map((s) => ({
+      docId: s.docId,
+      version: s.version,
+      title: s.title,
+      reason: s.reason === 'draft_unapproved' ? 'draft' : s.reason,
+    }));
 
-  const requiresHumanReview = conflicts.length > 0 || missingPolicyGaps.length > 0;
+  const requiresHumanReview = conflicts.length > 0 || policyGapDetected;
 
   return {
-    evaluation: {
-      appliedPolicies,
-      skippedNonActivePolicies,
-      conflicts,
-      missingPolicyGaps,
-      requiresHumanReview,
-    },
-    evidenceItems,
+    appliedPolicies,
+    skippedPolicies,
+    skippedNonActivePolicies,
+    conflicts,
+    requiresHumanReview,
+    policyGapDetected,
+    policyGapMessage,
+    slaTargetHours,
+    slaBreachedConfirmed,
   };
 }

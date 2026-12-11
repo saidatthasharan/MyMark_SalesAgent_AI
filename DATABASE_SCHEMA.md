@@ -1,22 +1,27 @@
-# Database Schema — MyMark Sales Agent AI
+# MyMark Customer Intelligence — Relational Data Model & PostgreSQL Migration Blueprint
 
-Cloud Firestore schema synchronized with `firebase-blueprint.json` and enforced by `firestore.rules` (database ID configured in `firebase-applet-config.json`).
+MyMark Customer Intelligence uses a normalized, multi-tenant, industry-agnostic data model designed for clean PostgreSQL deployment. In the Demo Workspace preview runtime, state is persisted locally to `.mymark-mci-data.json` with atomic writes and instant Demo Workspace reset.
 
-## Collections
+## Normalized Entities
 
-1. **`/users/{userId}` (`UserProfile`)**
-   - Owner-isolated profile & workspace preferences (`uid`, `displayName`, `email`, `role`, `workspaceName`, `compactDensity`, `autoSummarize`, `retentionDays`, `createdAt`, `updatedAt`).
-   - Role escalation blocked in rules (`role` immutable for non-admins; only verified admin email can bootstrap `admin`).
-2. **`/agentConfigs/{configId}` (`AgentConfig`)**
-   - Active agent configuration (`ownerId`, `name`, `roleTitle`, `tone`, `supportedLanguages` [<=10], `openingMessage`, `qualificationQuestions` [<=15], `knowledgeSources` [<=15], `guardrails` [<=20], `escalationRules` [<=15], `modelName`, `simulationNoticeEnabled`, `createdAt`, `updatedAt`).
-3. **`/conversations/{conversationId}` (`Conversation`)**
-   - Lead & qualification record (`ownerId`, `leadName`, `leadCompany`, `leadContact`, `channel`, `scenarioDomain`, `qualificationStatus`, `disposition`, `followUpRequired`, `followUpNote`, `intentDetected`, `objections` [<=15], `extractedFields`, `handoffRequested`, `handoffReason`, `summary`, `messageCount`, `isDemoMode`, `createdAt`, `updatedAt`).
-   - Terminal state lock prevents reopening conversations once `qualificationStatus == 'opted_out'`.
-4. **`/conversations/{conversationId}/messages/{messageId}` (`ConversationMessage`)**
-   - Message subcollection validated by Master Gate parent lookup (`ownerId`, `conversationId`, `role`, `content`, `detectedIntent`, `detectedObjection`, `guardrailTriggered`, `guardrailNote`, `latencyMs`, `modelUsed`, `createdAt`). Immutable once written.
-5. **`/evaluationScenarios/{scenarioId}` (`EvaluationScenario`)**
-   - Evaluation Lab test definitions (`ownerId`, `title`, `category`, `description`, `prospectPrompts` [<=8], `expectedBehaviors` [<=10], `forbiddenBehaviors` [<=10], `createdAt`, `updatedAt`).
-6. **`/evaluationRuns/{runId}` (`EvaluationRun`)**
-   - Immutable execution reports (`ownerId`, `scenarioId`, `scenarioTitle`, `category`, `status`, `guardrailPassed`, `overallScore`, `summary`, `transcriptExcerpt`, `checks` [<=12], `modelUsed`, `createdAt`).
-7. **`/auditLogs/{logId}` (`AuditLog`)**
-   - Append-only operational audit trail (`ownerId`, `actorEmail`, `action`, `targetType`, `targetId`, `detail`, `createdAt`).
+| Entity | Primary Key | Foreign Keys / Relationships | Purpose |
+| :--- | :--- | :--- | :--- |
+| `organizations` | `id` | — | Multi-tenant root record, primary industry, terminology config |
+| `organization_configs` | `id` | `organization_id` | Segments, interaction/issue categories, health weights, thresholds, notifications, RBAC |
+| `users` | `id` | `organization_id` | Team members, owners, roles, departments |
+| `accounts` | `id` | `organization_id`, `owner_id` | Domain-agnostic customer records across any industry |
+| `contacts` | `id` | `organization_id`, `account_id` | Stakeholder directory with influence classification |
+| `interactions` | `id` | `organization_id`, `account_id`, `owner_id` | Raw transcripts, emails, chats, notes, channel metadata |
+| `interaction_analyses` | `interaction_id` | `interaction_id` | Structured 17-dimension AI analysis, engine provenance, human review metadata |
+| `insight_evidence` | `id` | `interaction_id` | Verbatim quotes tagged as `explicitly_stated`, `ai_inferred`, or `needs_human_verification` |
+| `issues` | `id` | `organization_id`, `account_id`, `owner_id` | Tracked issues, severity, SLA target, root cause, resolution notes, linked interactions |
+| `issue_timeline_events` | `id` | `issue_id` | Chronological status transition and resolution activity log |
+| `commitments` | `id` | `organization_id`, `account_id`, `source_interaction_id` | Internal and customer promises, due dates, evidence quotes, completion verification |
+| `health_snapshots` | `account_id` | `account_id` | Explainable 0–100 score, 6 weighted factor contributions, observed risk signals |
+| `audit_logs` | `id` | `organization_id` | Immutable governance log of analyses, approvals, edits, and configuration updates |
+
+## Migrating to Managed PostgreSQL
+
+1. Provision PostgreSQL (Cloud SQL, RDS, or Supabase) and create tables matching `/src/types/mci.ts`.
+2. Replace `MciStore` persistence methods (`loadInitialState` / `save`) in `/server/mciStore.ts` with parameterized SQL queries (`pg` or Drizzle ORM) scoped by `organization_id`.
+3. Keep `/server/mciHealthEngine.ts` and `/server/mciAnalyzer.ts` unchanged—both are pure TypeScript modules independent of storage transport.

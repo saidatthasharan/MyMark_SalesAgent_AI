@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
-import { Inbox, Play, Plus } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Plus, Search, Sparkles } from 'lucide-react';
 import { useCi } from '../../context/CiContext';
-import { CiModuleId } from '../../types/ci';
+import { InteractionChannel, InteractionSourceType } from '../../types/ci';
 import {
   Button,
   EmptyState,
@@ -14,183 +14,126 @@ import {
   StatusText,
 } from '../../components/ui/Primitives';
 
-const PRESETS = {
-  telugu_support: {
-    externalRef: `CALL-TEL-${new Date().getFullYear()}-4419`,
-    sourceProvider: 'External AI Voice Caller (Sandbox)',
-    sourceChannel: 'ai_voice_call',
-    businessDomain: 'Financial Services — Personal Loans',
-    customerRef: 'CUST-HYD-8842',
-    customerName: 'Suresh Reddy',
-    customerId: 'CUST-HYD-8842',
-    applicationId: 'APP-PL-2026-4419',
-    phone: '+91-9848011223',
-    transcript:
-      '[00:00] AI Caller: Namaskaram Suresh garu, calling about personal loan offers. Are you looking for a new loan?\n[00:07] Customer: Kotha loan kadu andi! Nenu already personal loan documents submit chesanu 4 days back, APP-PL-2026-4419. Inka verification status update raledu, chala delay avutundi.\n[00:22] Customer: 48 hours lo update istamu annaru, urgent ga Application Support team check chesi callback ivvandi.',
-  },
-  ambiguous_hinglish: {
-    externalRef: `CALL-HIN-AMBIG-${Date.now().toString().slice(-4)}`,
-    sourceProvider: 'Contact Centre Telecaller (Sandbox)',
-    sourceChannel: 'contact_centre',
-    businessDomain: 'Customer Support',
-    customerRef: 'UNVERIFIED-NAME-ONLY',
-    customerName: 'Ramesh Kumar',
-    customerId: '',
-    applicationId: '',
-    phone: '',
-    transcript:
-      '[00:00] Representative: Namaste, kaise madad kar sakta hoon?\n[00:05] Customer: Mera naam Ramesh Kumar hai. Mujhe mere account ka status pata karna hai, abhi tak update nahi aaya.',
-  },
-  billing_dispute: {
-    externalRef: `CALL-BILL-${Date.now().toString().slice(-4)}`,
-    sourceProvider: 'Human Support Desk (Sandbox)',
-    sourceChannel: 'human_voice_call',
-    businessDomain: 'Enterprise Billing & Operations',
-    customerRef: 'CUST-MUM-5510',
-    customerName: 'Ananya Deshmukh',
-    customerId: 'CUST-MUM-5510',
-    applicationId: 'ORD-2026-9910',
-    phone: '+91-9820112255',
-    transcript:
-      '[00:00] Customer: Hi, I noticed a duplicate charge on my annual invoice ORD-2026-9910. Please check billing reconciliation and reverse the duplicate charge.',
-  },
-};
+export function CiInboxPage() {
+  const {
+    workspace,
+    busyAction,
+    ingestInteraction,
+    analyseInteraction,
+    loadMultiIndustryDemo,
+    setSelectedInteractionId,
+    setActiveModule,
+  } = useCi();
 
-export function CiInboxPage({
-  onNavigate,
-}: {
-  onNavigate: (module: CiModuleId, interactionId?: string) => void;
-}) {
-  const { workspace, busyAction, ingestInteraction, runTeluguDemo } = useCi();
-  const [showIngestForm, setShowIngestForm] = useState(false);
+  const interactions = workspace?.interactions || [];
+  const analyses = workspace?.analyses || {};
+
+  // Search & multi-criteria filtering
+  const [searchQuery, setSearchQuery] = useState('');
+  const [channelFilter, setChannelFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [correlationFilter, setCorrelationFilter] = useState<string>('all');
+  const [reviewFilter, setReviewFilter] = useState<string>('all');
 
-  const [externalRef, setExternalRef] = useState(PRESETS.telugu_support.externalRef);
-  const [sourceProvider, setSourceProvider] = useState(PRESETS.telugu_support.sourceProvider);
-  const [sourceChannel, setSourceChannel] = useState(PRESETS.telugu_support.sourceChannel);
-  const [businessDomain, setBusinessDomain] = useState(PRESETS.telugu_support.businessDomain);
-  const [customerName, setCustomerName] = useState(PRESETS.telugu_support.customerName);
-  const [customerId, setCustomerId] = useState(PRESETS.telugu_support.customerId);
-  const [applicationId, setApplicationId] = useState(PRESETS.telugu_support.applicationId);
-  const [phone, setPhone] = useState(PRESETS.telugu_support.phone);
-  const [consentProvided, setConsentProvided] = useState(true);
-  const [transcript, setTranscript] = useState(PRESETS.telugu_support.transcript);
-
-  const loadPreset = (key: keyof typeof PRESETS) => {
-    const p = PRESETS[key];
-    setExternalRef(p.externalRef);
-    setSourceProvider(p.sourceProvider);
-    setSourceChannel(p.sourceChannel);
-    setBusinessDomain(p.businessDomain);
-    setCustomerName(p.customerName);
-    setCustomerId(p.customerId);
-    setApplicationId(p.applicationId);
-    setPhone(p.phone);
-    setTranscript(p.transcript);
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const id = await ingestInteraction({
-      externalRef,
-      sourceProvider,
-      sourceChannel,
-      businessDomain,
-      customerRef: customerId || customerName || 'UNVERIFIED',
-      customerName,
-      verifiedIdentifiers: {
-        ...(customerId ? { customerId } : {}),
-        ...(applicationId ? { applicationId } : {}),
-        ...(phone ? { phone } : {}),
-      },
-      consentMetadata: {
-        recordingNoticeProvided: consentProvided,
-        consentStatus: consentProvided ? 'captured' : 'not_supplied',
-      },
-      rawTranscriptText: transcript,
-      autoAnalyze: true,
-    });
-    if (id) {
-      setShowIngestForm(false);
-      onNavigate('intelligence', id);
-    }
-  };
-
-  const interactions = (workspace?.interactions || []).filter((b) =>
-    statusFilter === 'all' ? true : b.interaction.processingStatus === statusFilter
+  // Ingestion Form
+  const [showIngest, setShowIngest] = useState(false);
+  const [externalId, setExternalId] = useState(`INT-${Date.now().toString().slice(-5)}`);
+  const [sourceProvider, setSourceProvider] = useState('CloudMeet AI Recorder (Post-Call)');
+  const [channel, setChannel] = useState<InteractionChannel>('meeting_transcript');
+  const [sourceType, setSourceType] = useState<InteractionSourceType>('meeting_recorder');
+  const [claimedName, setClaimedName] = useState('Priya Nair');
+  const [customerId, setCustomerId] = useState('CUST-SAAS-7710');
+  const [applicationId, setApplicationId] = useState('SUB-SAAS-2026-7710');
+  const [rawTranscript, setRawTranscript] = useState(
+    'Customer: Our production SSO login on SUB-SAAS-2026-7710 has been failing for 11 hours. Please escalate to engineering and update us by today EOD.\nAgent: Acknowledged Priya, I am escalating SUB-SAAS-2026-7710 to Tier-2 Support Engineering and will follow up within 2 hours.'
   );
+
+  const filteredInteractions = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return interactions.filter((inter) => {
+      if (channelFilter !== 'all' && inter.channel !== channelFilter) return false;
+      if (statusFilter !== 'all' && inter.processingStatus !== statusFilter) return false;
+      if (correlationFilter !== 'all' && inter.correlation.status !== correlationFilter) return false;
+      if (reviewFilter !== 'all' && inter.reviewStatus !== reviewFilter) return false;
+      if (!q) return true;
+      const hay = [
+        inter.externalInteractionId,
+        inter.sourceProvider,
+        inter.businessDomain,
+        inter.identityClaims.claimedName || '',
+        inter.identityClaims.customerId || '',
+        inter.correlation.crmRecord?.fullName || '',
+        inter.segments.map((s) => s.redactedText).join(' '),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [interactions, searchQuery, channelFilter, statusFilter, correlationFilter, reviewFilter]);
+
+  const handleIngestSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await ingestInteraction({
+      externalInteractionId: externalId,
+      sourceProvider,
+      sourceType,
+      channel,
+      businessDomain: workspace?.tenantConfig.industryDomain,
+      claimedName: claimedName || undefined,
+      customerId: customerId || undefined,
+      applicationId: applicationId || undefined,
+      rawTranscript,
+      autoAnalyse: true,
+    });
+    setShowIngest(false);
+    setExternalId(`INT-${Date.now().toString().slice(-5)}`);
+  };
 
   return (
     <div className="space-y-5">
       <Panel>
         <SectionHeader
           title="Completed Interaction Inbox"
-          description="Ingest completed transcripts from external AI voice callers, telecallers, or contact-centre webhooks. Duplicate externalRef deliveries are prevented automatically."
+          description="Ingested voice calls, meeting transcripts, emails, chat logs, and verified webhooks with PII redaction, duplicate prevention, and verified-ID correlation."
           action={
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant="secondary"
                 size="sm"
-                loading={busyAction === 'demo_telugu'}
-                onClick={async () => {
-                  const id = await runTeluguDemo(false);
-                  if (id) onNavigate('intelligence', id);
-                }}
+                loading={busyAction === 'demo_ambiguous_category'}
+                onClick={() => void loadMultiIndustryDemo('ambiguous_category')}
               >
-                <Play className="w-3.5 h-3.5" />
-                Run Telugu Demo
+                Load Unknown-Category Sample
               </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => setShowIngestForm((v) => !v)}
-              >
+              <Button variant="primary" size="sm" onClick={() => setShowIngest((v) => !v)}>
                 <Plus className="w-3.5 h-3.5" />
-                {showIngestForm ? 'Close Ingestion Form' : 'Ingest Completed Interaction'}
+                {showIngest ? 'Close Form' : 'Ingest Interaction'}
               </Button>
             </div>
           }
         />
 
-        {showIngestForm && (
+        {/* Manual / Multi-Channel Ingestion Form */}
+        {showIngest && (
           <form
-            onSubmit={(e) => void handleSubmit(e)}
-            className="p-5 border-b border-slate-200/80 bg-slate-50/60 space-y-4"
+            onSubmit={(e) => void handleIngestSubmit(e)}
+            className="p-5 border-b border-slate-200/80 bg-slate-50/70 space-y-4"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs font-semibold text-slate-900">
-                Load Sandbox Test Preset (Post-Interaction Transcript)
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant="secondary" onClick={() => loadPreset('telugu_support')}>
-                  Telugu-English Loan Support
-                </Button>
-                <Button size="sm" variant="secondary" onClick={() => loadPreset('ambiguous_hinglish')}>
-                  Hinglish Ambiguous Name-Only
-                </Button>
-                <Button size="sm" variant="secondary" onClick={() => loadPreset('billing_dispute')}>
-                  Billing Duplicate Charge
-                </Button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div>
-                <InputLabel htmlFor="ci-ext-ref" hint="Idempotency key input">
-                  External Call / Record Ref
-                </InputLabel>
+                <InputLabel htmlFor="ing-ext-id">External Interaction ID</InputLabel>
                 <input
-                  id="ci-ext-ref"
+                  id="ing-ext-id"
                   required
-                  value={externalRef}
-                  onChange={(e) => setExternalRef(e.target.value)}
+                  value={externalId}
+                  onChange={(e) => setExternalId(e.target.value)}
                   className={INPUT_CLASS}
                 />
               </div>
               <div>
-                <InputLabel htmlFor="ci-provider">Source Provider</InputLabel>
+                <InputLabel htmlFor="ing-provider">Source Provider</InputLabel>
                 <input
-                  id="ci-provider"
+                  id="ing-provider"
                   required
                   value={sourceProvider}
                   onChange={(e) => setSourceProvider(e.target.value)}
@@ -198,204 +141,300 @@ export function CiInboxPage({
                 />
               </div>
               <div>
-                <InputLabel htmlFor="ci-domain">Business Domain</InputLabel>
-                <input
-                  id="ci-domain"
-                  value={businessDomain}
-                  onChange={(e) => setBusinessDomain(e.target.value)}
+                <InputLabel htmlFor="ing-channel">Interaction Channel</InputLabel>
+                <select
+                  id="ing-channel"
+                  value={channel}
+                  onChange={(e) => setChannel(e.target.value as InteractionChannel)}
                   className={INPUT_CLASS}
-                />
+                >
+                  <option value="ai_voice_call">AI Voice Call</option>
+                  <option value="human_voice_call">Human Voice Call</option>
+                  <option value="contact_centre">Contact Centre</option>
+                  <option value="meeting_transcript">Meeting Transcript</option>
+                  <option value="customer_email">Customer Email</option>
+                  <option value="chat_conversation">Chat Conversation</option>
+                  <option value="manual_entry">Manual Entry</option>
+                </select>
+              </div>
+              <div>
+                <InputLabel htmlFor="ing-source-type">Originating Source Type</InputLabel>
+                <select
+                  id="ing-source-type"
+                  value={sourceType}
+                  onChange={(e) => setSourceType(e.target.value as InteractionSourceType)}
+                  className={INPUT_CLASS}
+                >
+                  <option value="meeting_recorder">Meeting Recorder</option>
+                  <option value="third_party_ai_calling_agent">Third-Party AI Voice Agent</option>
+                  <option value="human_telecaller">Human Representative</option>
+                  <option value="contact_centre_executive">Contact Centre Executive</option>
+                  <option value="email_gateway">Email Gateway</option>
+                  <option value="chat_platform">Chat Platform</option>
+                  <option value="external_webhook">External Webhook</option>
+                  <option value="manual_transcript_upload">Manual Upload</option>
+                </select>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
-                <InputLabel htmlFor="ci-name" hint="Never auto-linked alone">
-                  Customer Name
+                <InputLabel htmlFor="ing-name" hint="Optional">
+                  Claimed Customer Name
                 </InputLabel>
                 <input
-                  id="ci-name"
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
+                  id="ing-name"
+                  value={claimedName}
+                  onChange={(e) => setClaimedName(e.target.value)}
+                  placeholder="e.g. Priya Nair or Ramesh Kumar (ambiguous)"
                   className={INPUT_CLASS}
                 />
               </div>
               <div>
-                <InputLabel htmlFor="ci-cust-id">Verified Customer ID</InputLabel>
+                <InputLabel htmlFor="ing-cust-id" hint="Verified ID">
+                  External Customer ID
+                </InputLabel>
                 <input
-                  id="ci-cust-id"
+                  id="ing-cust-id"
                   value={customerId}
                   onChange={(e) => setCustomerId(e.target.value)}
-                  placeholder="e.g. CUST-HYD-8842"
+                  placeholder="CUST-SAAS-7710 / CUST-HLTH-6201 / CUST-MFG-4105"
                   className={INPUT_CLASS}
                 />
               </div>
               <div>
-                <InputLabel htmlFor="ci-app-id">Verified Application / Order ID</InputLabel>
+                <InputLabel htmlFor="ing-op-id" hint="Subscription / Case / Shipment">
+                  Operational Record ID
+                </InputLabel>
                 <input
-                  id="ci-app-id"
+                  id="ing-op-id"
                   value={applicationId}
                   onChange={(e) => setApplicationId(e.target.value)}
-                  placeholder="e.g. APP-PL-2026-4419"
-                  className={INPUT_CLASS}
-                />
-              </div>
-              <div>
-                <InputLabel htmlFor="ci-phone">Verified Phone</InputLabel>
-                <input
-                  id="ci-phone"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+91-9848011223"
+                  placeholder="SUB-SAAS-2026-7710 / CASE-HLTH-2026-6201"
                   className={INPUT_CLASS}
                 />
               </div>
             </div>
 
             <div>
-              <InputLabel
-                htmlFor="ci-transcript"
-                hint="Speaker-labelled lines ([mm:ss] Customer: ...)"
-              >
-                Completed Interaction Transcript (Original text preserved verbatim)
+              <InputLabel htmlFor="ing-transcript">
+                Completed Transcript (Speaker-Prefixed Lines)
               </InputLabel>
               <textarea
-                id="ci-transcript"
+                id="ing-transcript"
                 required
-                rows={5}
-                value={transcript}
-                onChange={(e) => setTranscript(e.target.value)}
-                className={`${INPUT_CLASS} font-mono text-xs`}
+                rows={4}
+                value={rawTranscript}
+                onChange={(e) => setRawTranscript(e.target.value)}
+                className={INPUT_CLASS}
               />
             </div>
 
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={consentProvided}
-                  onChange={(e) => setConsentProvided(e.target.checked)}
-                  className="rounded border-slate-300"
-                />
-                Originating channel confirmed recording notice / consent metadata
-              </label>
-
-              <div className="flex items-center gap-2">
-                <Button variant="ghost" size="sm" onClick={() => setShowIngestForm(false)}>
-                  Cancel
-                </Button>
-                <Button type="submit" variant="primary" size="sm" loading={busyAction === 'ingest'}>
-                  Ingest &amp; Run Post-Interaction Intelligence
-                </Button>
-              </div>
+            <div className="flex items-center justify-end gap-2">
+              <Button variant="ghost" size="sm" onClick={() => setShowIngest(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" size="sm" loading={busyAction === 'ingest'}>
+                Ingest &amp; Analyse
+              </Button>
             </div>
           </form>
         )}
 
-        {/* Filter Bar */}
-        <div className="px-5 py-3 border-b border-slate-200/80 flex flex-wrap items-center gap-2 text-xs">
-          <span className="text-slate-500 font-medium">Filter status:</span>
-          {['all', 'action_pending', 'awaiting_review', 'action_completed', 'analysed'].map((st) => (
-            <button
-              key={st}
-              type="button"
-              onClick={() => setStatusFilter(st)}
-              className={`px-2.5 py-1 rounded-md cursor-pointer transition-colors ${
-                statusFilter === st
-                  ? 'bg-slate-900 text-white'
-                  : 'text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              {st === 'all' ? 'All' : formatLabel(st)}
-            </button>
-          ))}
+        {/* Search & Filter Toolbar */}
+        <div className="px-5 py-3.5 border-b border-slate-200/80 bg-slate-50/40 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <div className="relative lg:col-span-1">
+            <Search
+              className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search ID, customer, text..."
+              aria-label="Search interactions"
+              className={`${INPUT_CLASS} pl-8 py-1.5 text-xs`}
+            />
+          </div>
+          <select
+            aria-label="Filter by channel"
+            value={channelFilter}
+            onChange={(e) => setChannelFilter(e.target.value)}
+            className={`${INPUT_CLASS} py-1.5 text-xs`}
+          >
+            <option value="all">All Channels</option>
+            <option value="ai_voice_call">AI Voice Call</option>
+            <option value="human_voice_call">Human Voice Call</option>
+            <option value="contact_centre">Contact Centre</option>
+            <option value="meeting_transcript">Meeting Transcript</option>
+            <option value="customer_email">Customer Email</option>
+            <option value="chat_conversation">Chat Conversation</option>
+            <option value="manual_entry">Manual Entry</option>
+          </select>
+          <select
+            aria-label="Filter by processing status"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className={`${INPUT_CLASS} py-1.5 text-xs`}
+          >
+            <option value="all">All Processing States</option>
+            <option value="analysed">Analysed</option>
+            <option value="needs_review">Needs Review</option>
+            <option value="ingested">Ingested</option>
+          </select>
+          <select
+            aria-label="Filter by correlation status"
+            value={correlationFilter}
+            onChange={(e) => setCorrelationFilter(e.target.value)}
+            className={`${INPUT_CLASS} py-1.5 text-xs`}
+          >
+            <option value="all">All Correlation States</option>
+            <option value="matched_verified_id">Matched Verified ID</option>
+            <option value="ambiguous_multiple_matches">Ambiguous Matches</option>
+            <option value="unmatched_external_id">Unmatched ID</option>
+          </select>
+          <select
+            aria-label="Filter by human review status"
+            value={reviewFilter}
+            onChange={(e) => setReviewFilter(e.target.value)}
+            className={`${INPUT_CLASS} py-1.5 text-xs`}
+          >
+            <option value="all">All Review States</option>
+            <option value="pending_review">Pending Review</option>
+            <option value="reviewed">Reviewed</option>
+            <option value="escalated">Escalated</option>
+          </select>
         </div>
 
-        {interactions.length === 0 ? (
+        {/* High-Density Data Table */}
+        {filteredInteractions.length === 0 ? (
           <EmptyState
-            title="No matching completed interactions"
-            description="Ingest a completed transcript above or trigger the Telugu-English personal-loan application-support scenario."
+            title="No matching interactions"
+            description="Adjust filters or ingest a completed interaction to populate the inbox."
           />
         ) : (
-          <div className="divide-y divide-slate-100">
-            {interactions.map((bundle) => {
-              const { interaction, decision, correlation, actions } = bundle;
-              return (
-                <div
-                  key={interaction.interactionId}
-                  className="px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:bg-slate-50/70"
-                >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <Inbox className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span className="font-semibold text-slate-900">
-                        {interaction.customerName || interaction.customerRef}
-                      </span>
-                      <span className="text-slate-400">·</span>
-                      <span className="font-mono text-[11px] text-slate-600">
-                        {interaction.externalRef}
-                      </span>
-                      <span className="text-slate-400">·</span>
-                      <span className="text-slate-500">{interaction.sourceProvider}</span>
-                    </div>
-                    <p className="text-xs text-slate-600 line-clamp-2">
-                      {bundle.analysis?.executiveSummary || bundle.segments[0]?.redactedText}
-                    </p>
-                    <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
-                      <span>
-                        Language:{' '}
-                        <strong className="text-slate-800">
-                          {interaction.languageSummary.primaryLanguage.toUpperCase()}
-                        </strong>{' '}
-                        ({interaction.languageSummary.codeMixedStyles.join(', ')})
-                      </span>
-                      <span>
-                        Routed:{' '}
-                        <strong className="text-slate-800">
-                          {decision?.departmentName || 'Pending'}
-                        </strong>
-                      </span>
-                      <span>
-                        Match:{' '}
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500 font-medium bg-slate-50/50">
+                  <th className="py-2.5 px-4">Interaction &amp; Channel</th>
+                  <th className="py-2.5 px-4">Customer Correlation</th>
+                  <th className="py-2.5 px-4">Category &amp; Sentiment</th>
+                  <th className="py-2.5 px-4">Safety &amp; Dedup</th>
+                  <th className="py-2.5 px-4">Status</th>
+                  <th className="py-2.5 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredInteractions.map((inter) => {
+                  const anl = analyses[inter.interactionId];
+                  return (
+                    <tr key={inter.interactionId} className="hover:bg-slate-50/70">
+                      <td className="py-3 px-4 align-top">
+                        <p className="font-mono font-semibold text-slate-900">
+                          {inter.externalInteractionId}
+                        </p>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          {formatLabel(inter.channel)} · {inter.sourceProvider}
+                        </p>
+                        <p className="text-[11px] font-mono text-slate-400 tabular-nums mt-0.5">
+                          {formatShortDate(inter.ingestedAt)} · {inter.segments.length} segs
+                        </p>
+                      </td>
+                      <td className="py-3 px-4 align-top">
                         <StatusText
                           tone={
-                            correlation?.matchStatus === 'matched_verified'
+                            inter.correlation.status === 'matched_verified_id'
                               ? 'ok'
-                              : correlation?.matchStatus === 'ambiguous_needs_review'
-                                ? 'warn'
-                                : 'neutral'
+                              : inter.correlation.status === 'ambiguous_multiple_matches'
+                                ? 'error'
+                                : 'warn'
                           }
-                          label={formatLabel(correlation?.matchStatus || 'pending')}
+                          label={formatLabel(inter.correlation.status)}
                         />
-                      </span>
-                      <span>
-                        Actions: <strong className="text-slate-800">{actions.length}</strong>
-                      </span>
-                      <span>{formatShortDate(interaction.ingestedAt)}</span>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <StatusText
-                      tone={
-                        interaction.processingStatus === 'action_completed'
-                          ? 'ok'
-                          : interaction.processingStatus === 'awaiting_review'
-                            ? 'warn'
-                            : 'accent'
-                      }
-                      label={formatLabel(interaction.processingStatus)}
-                    />
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => onNavigate('intelligence', interaction.interactionId)}
-                    >
-                      Inspect
-                    </Button>
-                  </div>
-                </div>
-              );
-            })}
+                        <p className="text-[11px] text-slate-600 mt-0.5">
+                          {inter.correlation.crmRecord?.fullName ||
+                            inter.identityClaims.claimedName ||
+                            'Unlinked'}
+                        </p>
+                        {inter.correlation.matchedCustomerId && (
+                          <p className="text-[11px] font-mono text-slate-400">
+                            {inter.correlation.matchedCustomerId}
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 align-top">
+                        {anl ? (
+                          <>
+                            <p className="font-medium text-slate-900">
+                              {formatLabel(anl.issueCategory)}
+                            </p>
+                            <p className="text-[11px] text-slate-500 mt-0.5">
+                              {formatLabel(anl.sentiment.label)} · {anl.urgency.toUpperCase()} ·{' '}
+                              {anl.multilingual.primaryLanguage.toUpperCase()}
+                            </p>
+                          </>
+                        ) : (
+                          <span className="text-slate-400">Not analysed</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 align-top font-mono text-[11px] text-slate-600 tabular-nums">
+                        <p>{inter.totalPiiRedactions} PII redacted</p>
+                        {inter.promptInjectionDetected && (
+                          <p className="text-red-700 font-semibold">Injection isolated</p>
+                        )}
+                        {inter.duplicateAttemptsBlocked > 0 && (
+                          <p className="text-amber-700">
+                            {inter.duplicateAttemptsBlocked} duplicate(s) blocked
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 align-top space-y-1">
+                        <div>
+                          <StatusText
+                            tone={
+                              inter.processingStatus === 'analysed'
+                                ? 'ok'
+                                : inter.processingStatus === 'needs_review'
+                                  ? 'warn'
+                                  : 'neutral'
+                            }
+                            label={formatLabel(inter.processingStatus)}
+                          />
+                        </div>
+                        <p className="text-[11px] text-slate-500">
+                          Review: {formatLabel(inter.reviewStatus)}
+                        </p>
+                      </td>
+                      <td className="py-3 px-4 align-top text-right">
+                        <div className="flex items-center justify-end gap-2">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            loading={busyAction === `analyse_${inter.interactionId}`}
+                            onClick={() => void analyseInteraction(inter.interactionId)}
+                          >
+                            <Sparkles className="w-3.5 h-3.5" />
+                            {anl ? 'Re-Analyse' : 'Analyse'}
+                          </Button>
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            onClick={() => {
+                              setSelectedInteractionId(inter.interactionId);
+                              setActiveModule('intelligence');
+                            }}
+                          >
+                            Inspect
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         )}
       </Panel>

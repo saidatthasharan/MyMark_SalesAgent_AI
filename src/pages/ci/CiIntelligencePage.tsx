@@ -1,16 +1,7 @@
 import React, { useState } from 'react';
-import {
-  AlertTriangle,
-  ArrowRight,
-  BookOpen,
-  CheckCircle2,
-  Database,
-  FileText,
-  RefreshCw,
-  ShieldAlert,
-} from 'lucide-react';
+import { ArrowRight, CheckCircle2, ShieldAlert } from 'lucide-react';
 import { useCi } from '../../context/CiContext';
-import { CiModuleId, EvidenceReference } from '../../types/ci';
+import { FactClassification } from '../../types/ci';
 import {
   Banner,
   Button,
@@ -21,44 +12,54 @@ import {
   StatusText,
 } from '../../components/ui/Primitives';
 
-export function CiIntelligencePage({
-  onNavigate,
-}: {
-  onNavigate: (module: CiModuleId) => void;
-}) {
+function classificationLabel(c: FactClassification): { label: string; tone: 'ok' | 'accent' | 'warn' | 'neutral' } {
+  switch (c) {
+    case 'customer_stated':
+      return { label: 'Customer-Stated', tone: 'ok' };
+    case 'agent_stated':
+      return { label: 'Agent-Stated', tone: 'neutral' };
+    case 'verified_external_system':
+    case 'crm_verified':
+    case 'erp_verified':
+      return { label: 'Verified External System', tone: 'accent' };
+    case 'policy_rule':
+      return { label: 'Approved Policy Rule', tone: 'accent' };
+    case 'ai_inferred':
+      return { label: 'AI-Inferred', tone: 'warn' };
+    case 'human_review_required':
+    case 'inferred_needs_confirmation':
+    default:
+      return { label: 'Human Review Required', tone: 'warn' };
+  }
+}
+
+export function CiIntelligencePage() {
   const {
     workspace,
     selectedInteractionId,
-    selectInteraction,
-    highlightedSegmentId,
-    highlightSegment,
+    setSelectedInteractionId,
+    setActiveModule,
+    analyseInteraction,
+    updateReviewStatus,
     busyAction,
-    reanalyzeInteraction,
-    runTeluguDemo,
   } = useCi();
 
-  const [transcriptView, setTranscriptView] = useState<'original' | 'redacted' | 'normalized'>(
-    'original'
-  );
+  const [highlightedEvidenceId, setHighlightedEvidenceId] = useState<string | null>(null);
 
   const interactions = workspace?.interactions || [];
-  const bundle =
-    interactions.find((b) => b.interaction.interactionId === selectedInteractionId) ||
-    interactions[0];
+  const interaction =
+    interactions.find((i) => i.interactionId === selectedInteractionId) ?? interactions[0] ?? null;
+  const analysis = interaction ? workspace?.analyses[interaction.interactionId] ?? null : null;
 
-  if (!bundle) {
+  if (!interaction) {
     return (
       <Panel>
         <EmptyState
-          title="No completed interaction selected"
-          description="Run the Telugu-English personal-loan application-support demo or ingest a transcript to inspect multilingual analysis, evidence citations, CRM/ERP correlation, and policy grounding."
+          title="No interaction selected"
+          description="Ingest a completed interaction or run a multi-industry scenario from Overview to inspect full 15-dimension evidence-backed intelligence."
           action={
-            <Button
-              variant="primary"
-              loading={busyAction === 'demo_telugu'}
-              onClick={() => void runTeluguDemo(false)}
-            >
-              Run Telugu-English Demo Scenario
+            <Button variant="primary" size="sm" onClick={() => setActiveModule('inbox')}>
+              Go to Interaction Inbox
             </Button>
           }
         />
@@ -66,547 +67,430 @@ export function CiIntelligencePage({
     );
   }
 
-  const { interaction, segments, evidence, correlation, policyEvaluation, analysis, decision, actions } =
-    bundle;
-
-  const evidenceById = new Map<string, EvidenceReference>(evidence.map((e) => [e.evidenceId, e]));
-
-  const renderCitationLinks = (ids: string[]) => {
-    if (!ids.length) return null;
-    return (
-      <div className="flex flex-wrap items-center gap-1.5 mt-2">
-        <span className="text-[11px] text-slate-400">Verified Evidence:</span>
-        {ids.map((id) => {
-          const ev = evidenceById.get(id);
-          if (!ev) return null;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => {
-                if (ev.segmentId) {
-                  highlightSegment(ev.segmentId);
-                  const el = document.getElementById(`seg-row-${ev.segmentId}`);
-                  el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                }
-              }}
-              className="text-[11px] font-mono text-blue-700 hover:text-blue-900 underline underline-offset-2 cursor-pointer"
-              title={ev.excerpt}
-            >
-              [{ev.label}]
-            </button>
-          );
-        })}
-      </div>
-    );
-  };
-
   return (
     <div className="space-y-5">
-      {/* Interaction Selector & Metadata Header */}
-      <Panel className="p-4 sm:p-5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-3 min-w-0">
-            <label htmlFor="ci-select-int" className="text-xs font-medium text-slate-600">
-              Interaction:
-            </label>
-            <select
-              id="ci-select-int"
-              value={interaction.interactionId}
-              onChange={(e) => {
-                selectInteraction(e.target.value);
-                highlightSegment(null);
-              }}
-              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900"
-            >
-              {interactions.map((b) => (
-                <option key={b.interaction.interactionId} value={b.interaction.interactionId}>
-                  {b.interaction.customerName || b.interaction.customerRef} — {b.interaction.externalRef}
-                </option>
-              ))}
-            </select>
-            <StatusText
-              tone={interaction.isSandboxData ? 'warn' : 'ok'}
-              label={interaction.isSandboxData ? 'Sandbox Data' : 'Tenant Data'}
-            />
-            <StatusText
-              tone={analysis?.analysisMode === 'live_gemini' ? 'ok' : 'accent'}
-              label={
-                analysis?.analysisMode === 'live_gemini'
-                  ? `Live Gemini (${analysis.modelUsed})`
-                  : 'Deterministic Sandbox Analysis'
-              }
-            />
-          </div>
+      {/* Interaction Selector & Human Review Controls */}
+      <Panel className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <label htmlFor="intel-selector" className="text-xs font-medium text-slate-600">
+            Interaction:
+          </label>
+          <select
+            id="intel-selector"
+            value={interaction.interactionId}
+            onChange={(e) => {
+              setSelectedInteractionId(e.target.value);
+              setHighlightedEvidenceId(null);
+            }}
+            className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-mono text-slate-900"
+          >
+            {interactions.map((item) => (
+              <option key={item.interactionId} value={item.interactionId}>
+                {item.externalInteractionId} · {formatLabel(item.channel)} ·{' '}
+                {item.correlation.crmRecord?.fullName ||
+                  item.identityClaims.claimedName ||
+                  'Unlinked'}
+              </option>
+            ))}
+          </select>
+          <StatusText
+            tone={interaction.reviewStatus === 'reviewed' ? 'ok' : 'warn'}
+            label={`Review: ${formatLabel(interaction.reviewStatus)}`}
+          />
+        </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <Button
-              variant="secondary"
-              size="sm"
-              loading={busyAction === `analyze_${interaction.interactionId}`}
-              onClick={() => void reanalyzeInteraction(interaction.interactionId, true)}
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              Re-Analyse (Prefer Live Gemini)
-            </Button>
-            <Button variant="primary" size="sm" onClick={() => onNavigate('actions')}>
-              Governance &amp; Actions ({actions.length})
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Button>
-          </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={busyAction === `review_${interaction.interactionId}`}
+            onClick={() => void updateReviewStatus(interaction.interactionId, 'reviewed')}
+          >
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            Mark Reviewed
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={busyAction === `analyse_${interaction.interactionId}`}
+            onClick={() => void analyseInteraction(interaction.interactionId)}
+          >
+            Re-Run Analysis
+          </Button>
+          <Button variant="primary" size="sm" onClick={() => setActiveModule('actions')}>
+            Review Findings &amp; Handoffs
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Button>
         </div>
       </Panel>
 
-      {/* Human Triage Warning if Applicable */}
-      {decision?.requiresHumanTriage && (
-        <Banner
-          tone="warn"
-          title="Human Triage Required"
-          message={decision.triageReasons.join(' ')}
-        />
-      )}
-
-      {/* Split Workspace: Immutable Transcript Left | 7-Layer Intelligence + Context Right */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        {/* LEFT COLUMN (5 cols): Immutable Multilingual Transcript + CRM/ERP + Policy */}
-        <div className="xl:col-span-5 space-y-5">
-          <Panel>
-            <SectionHeader
-              title="Immutable Multilingual Transcript"
-              description={`Primary: ${interaction.languageSummary.primaryLanguage.toUpperCase()} · Styles: ${interaction.languageSummary.codeMixedStyles.join(', ')} · Switches: ${interaction.languageSummary.languageSwitchCount}`}
-              action={
-                <div className="flex items-center border border-slate-200 rounded-md overflow-hidden text-[11px]">
-                  {(['original', 'redacted', 'normalized'] as const).map((mode) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      onClick={() => setTranscriptView(mode)}
-                      className={`px-2.5 py-1 capitalize cursor-pointer ${
-                        transcriptView === mode
-                          ? 'bg-slate-900 text-white font-medium'
-                          : 'bg-white text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      {mode}
-                    </button>
-                  ))}
-                </div>
-              }
+      {!analysis ? (
+        <Panel>
+          <EmptyState
+            title="Interaction has not been analysed yet"
+            description="Run post-interaction intelligence analysis to generate all 15 dimensions, verified citations, policy checks, and governed handoff proposals."
+            action={
+              <Button
+                variant="primary"
+                size="sm"
+                loading={busyAction === `analyse_${interaction.interactionId}`}
+                onClick={() => void analyseInteraction(interaction.interactionId)}
+              >
+                Run Intelligence Analysis
+              </Button>
+            }
+          />
+        </Panel>
+      ) : (
+        <>
+          {/* Human Review / Ambiguity / Injection Alerts */}
+          {(analysis.humanReviewRequired || interaction.promptInjectionDetected) && (
+            <Banner
+              tone="warn"
+              title="Human Verification Flagged"
+              message={[
+                analysis.isAmbiguousCategory
+                  ? 'Category was unclassified (general_review) and requires human confirmation.'
+                  : null,
+                interaction.correlation.status !== 'matched_verified_id'
+                  ? `Customer correlation status: ${formatLabel(interaction.correlation.status)}.`
+                  : null,
+                interaction.promptInjectionDetected
+                  ? `Prompt-injection attempt detected and isolated (${interaction.promptInjectionSignals.join(', ')}).`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(' ')}
             />
-            <div className="divide-y divide-slate-100 max-h-[540px] overflow-y-auto">
-              {segments.map((seg) => {
-                const isHighlighted = highlightedSegmentId === seg.segmentId;
-                const displayBody =
-                  transcriptView === 'original'
-                    ? seg.originalText
-                    : transcriptView === 'redacted'
-                      ? seg.redactedText
-                      : seg.normalizedText;
-                return (
-                  <div
-                    id={`seg-row-${seg.segmentId}`}
-                    key={seg.segmentId}
-                    className={`px-4 py-3.5 transition-colors ${
-                      isHighlighted ? 'bg-blue-50/90 border-l-2 border-l-blue-700' : ''
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 mb-1">
-                      <span className="font-semibold text-slate-800">{seg.speakerLabel}</span>
-                      <span className="font-mono">
-                        {seg.segmentId} · {Math.floor(seg.startMs / 1000)}s ·{' '}
-                        {seg.detectedLanguage.toUpperCase()} ({seg.communicationStyle})
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap">
-                      {displayBody}
-                    </p>
-                    {transcriptView === 'original' && seg.translationText && (
-                      <p className="mt-1.5 text-[11px] text-slate-500 border-l-2 border-slate-200 pl-2.5">
-                        Normalized note: {seg.translationText}
-                      </p>
-                    )}
-                    {(seg.redactionCount > 0 || seg.promptInjectionFlagged || seg.isUncertain) && (
-                      <div className="mt-1.5 flex flex-wrap gap-3 text-[11px]">
-                        {seg.redactionCount > 0 && (
-                          <StatusText
-                            tone="warn"
-                            label={`${seg.redactionCount} sensitive item(s) redacted for AI`}
-                          />
-                        )}
-                        {seg.promptInjectionFlagged && (
-                          <StatusText tone="error" label="Prompt-injection isolated as data" />
-                        )}
-                        {seg.isUncertain && (
-                          <StatusText tone="warn" label="Low confidence segment" />
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+          )}
+
+          {/* Executive Brief & Core Metadata */}
+          <Panel className="p-5 space-y-4">
+            <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
+              <div className="space-y-1">
+                <h2 className="text-base font-bold text-slate-900">{analysis.brief.headline}</h2>
+                <p className="text-xs text-slate-500">
+                  {analysis.businessFunction} · Intent: {analysis.customerIntent} · Sentiment:{' '}
+                  <span className="font-semibold text-slate-800">
+                    {formatLabel(analysis.sentiment.label)} ({analysis.sentiment.score})
+                  </span>{' '}
+                  · Urgency:{' '}
+                  <span className="font-semibold text-slate-800">
+                    {analysis.urgency.toUpperCase()}
+                  </span>{' '}
+                  · Language: {analysis.multilingual.primaryLanguage.toUpperCase()} (
+                  {analysis.multilingual.communicationStyle})
+                </p>
+              </div>
+              <div className="text-right text-[11px] font-mono text-slate-500 shrink-0">
+                <p>Model: {analysis.modelUsed}</p>
+                <p>
+                  Citation Gate: {analysis.evidenceVerificationPassed ? 'Verified' : 'Sanitized'} (
+                  {analysis.evidenceReferences.length} refs)
+                </p>
+              </div>
             </div>
+
+            <p className="text-sm text-slate-800 leading-relaxed border-t border-slate-100 pt-3">
+              {analysis.brief.executiveSummary}
+            </p>
+            <p className="text-[11px] text-slate-500">Sentiment basis: {analysis.sentiment.basis}</p>
           </Panel>
 
-          {/* CRM / ERP Verified Correlation Panel */}
-          <Panel>
-            <SectionHeader
-              title="CRM & ERP Context Correlation (Sandbox)"
-              description="Strict verified-ID matching only. Name-only auto-linking is prohibited."
-            />
-            <div className="p-5 space-y-3 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-slate-500">Correlation Status</span>
-                <StatusText
-                  tone={
-                    correlation?.matchStatus === 'matched_verified'
-                      ? 'ok'
-                      : correlation?.matchStatus === 'ambiguous_needs_review'
-                        ? 'warn'
-                        : 'neutral'
-                  }
-                  label={formatLabel(correlation?.matchStatus || 'not_found')}
+          {/* Two-Column Split: 15-Dimension Structured Intelligence vs Redacted Transcript + Evidence Index */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Left 7 Columns: Structured 15-Dimension Analysis */}
+            <div className="lg:col-span-7 space-y-5">
+              {/* Key Discussion Points, Pain Points, Requirements, Unresolved Questions */}
+              <Panel>
+                <SectionHeader
+                  title="Extracted Findings & Customer Requirements"
+                  description="Click any citation reference to highlight the exact redacted transcript segment or verified system record."
                 />
-              </div>
-
-              {correlation?.crmRecord && (
-                <div className="rounded-md border border-slate-200/90 bg-slate-50/70 p-3.5 space-y-1.5">
-                  <div className="flex items-center gap-2 font-semibold text-slate-900">
-                    <Database className="w-3.5 h-3.5 text-blue-700" />
-                    <span>
-                      {correlation.crmRecord.systemName}: {correlation.crmRecord.customerId}
-                    </span>
-                  </div>
-                  <p className="text-slate-700">
-                    {correlation.crmRecord.customerName} · {correlation.crmRecord.region} ·{' '}
-                    {correlation.crmRecord.accountStatus}
-                  </p>
-                  <p className="text-[11px] text-slate-500 font-mono">
-                    Verified via {correlation.matchedIdentifierType}={correlation.matchedIdentifierValue}{' '}
-                    · Open Cases: {correlation.crmRecord.existingCases.length}
-                  </p>
-                </div>
-              )}
-
-              {correlation?.erpRecords.map((erp) => (
-                <div
-                  key={erp.recordId}
-                  className="rounded-md border border-slate-200/90 bg-slate-50/70 p-3.5 space-y-1.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-slate-900 font-mono">
-                      {erp.systemName}: {erp.applicationId}
-                    </span>
-                    <StatusText
-                      tone={erp.slaBreached ? 'error' : 'ok'}
-                      label={erp.slaBreached ? 'SLA Breached' : 'Within SLA'}
-                    />
-                  </div>
-                  <p className="text-slate-700">
-                    {erp.productName} · Status: <strong>{erp.operationalStatus}</strong>
-                  </p>
-                  <p className="text-[11px] text-slate-600">{erp.documentVerificationState}</p>
-                  <p className="text-[11px] text-slate-500 font-mono">
-                    Elapsed: {erp.elapsedHoursSinceUpdate}h vs Target SLA: {erp.slaTargetHours}h
-                  </p>
-                </div>
-              ))}
-
-              {correlation?.ambiguousCandidates && correlation.ambiguousCandidates.length > 0 && (
-                <div className="rounded-md border border-amber-200 bg-amber-50/70 p-3.5 space-y-1.5">
-                  <p className="font-semibold text-amber-950">
-                    Ambiguous Name Candidates (Auto-Link Blocked)
-                  </p>
-                  {correlation.ambiguousCandidates.map((c) => (
-                    <p key={c.customerId} className="text-[11px] text-amber-900 font-mono">
-                      • {c.customerId} — {c.customerName} ({c.region})
-                    </p>
-                  ))}
-                </div>
-              )}
-
-              {correlation?.contradictions.map((c, i) => (
-                <div
-                  key={i}
-                  className="rounded-md border border-amber-200 bg-amber-50/60 p-3 text-amber-950 leading-relaxed"
-                >
-                  {c}
-                </div>
-              ))}
-            </div>
-          </Panel>
-
-          {/* Policy Evaluation & Version Governance */}
-          <Panel>
-            <SectionHeader
-              title="Company Policy Evaluation"
-              description="Only approved policies within effective dates are applied."
-            />
-            <div className="p-5 space-y-3 text-xs">
-              {policyEvaluation?.appliedPolicies.map((p) => (
-                <div
-                  key={`${p.docId}-${p.clauseId}`}
-                  className="rounded-md border border-slate-200/90 p-3.5 space-y-1"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-slate-900 font-mono">
-                      <BookOpen className="w-3.5 h-3.5 inline mr-1.5 text-emerald-700" />
-                      {p.docId} v{p.version} §{p.clauseId}
-                    </span>
-                    <StatusText tone="ok" label="Approved & Active" />
-                  </div>
-                  <p className="text-slate-600 leading-relaxed">{p.excerpt}</p>
-                </div>
-              ))}
-
-              {policyEvaluation?.conflicts.map((conf) => (
-                <div
-                  key={conf.conflictId}
-                  className="rounded-md border border-red-200 bg-red-50/80 p-3 text-red-900 space-y-1"
-                >
-                  <p className="font-semibold">Policy Conflict — Human Review Required</p>
-                  <p>{conf.description}</p>
-                </div>
-              ))}
-
-              {policyEvaluation?.missingPolicyGaps.map((gap, i) => (
-                <div
-                  key={i}
-                  className="rounded-md border border-amber-200 bg-amber-50/70 p-3 text-amber-950"
-                >
-                  {gap}
-                </div>
-              ))}
-
-              {policyEvaluation && policyEvaluation.skippedNonActivePolicies.length > 0 && (
-                <div className="pt-2 border-t border-slate-200/80">
-                  <p className="text-[11px] font-medium text-slate-500 mb-1.5">
-                    Excluded Non-Active Policy Versions (Verified Skipped):
-                  </p>
-                  <ul className="space-y-1 text-[11px] text-slate-500 font-mono">
-                    {policyEvaluation.skippedNonActivePolicies.map((sk) => (
-                      <li key={`${sk.docId}-${sk.version}`}>
-                        • {sk.docId} v{sk.version} — skipped ({sk.reason})
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
-          </Panel>
-        </div>
-
-        {/* RIGHT COLUMN (7 cols): Department Routing + 7-Layer Intelligence */}
-        <div className="xl:col-span-7 space-y-5">
-          {/* Executive Summary & Department Routing Decision */}
-          <Panel>
-            <SectionHeader
-              title="Department Classification & Routing Decision"
-              description="Config-driven routing grounded in verified transcript, CRM/ERP, and approved policy evidence."
-            />
-            <div className="p-5 space-y-4 text-xs">
-              <p className="text-slate-800 leading-relaxed">{analysis?.executiveSummary}</p>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
-                <div className="rounded-md border border-slate-200/90 bg-slate-50/70 p-3.5">
-                  <p className="text-[11px] text-slate-500">Owning Department</p>
-                  <p className="mt-1 text-sm font-bold text-slate-900">
-                    {decision?.departmentName}
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-slate-500">{decision?.suggestedQueue}</p>
-                </div>
-                <div className="rounded-md border border-slate-200/90 bg-slate-50/70 p-3.5">
-                  <p className="text-[11px] text-slate-500">Lead vs Support Classification</p>
-                  <p className="mt-1 text-sm font-bold text-slate-900">
-                    {analysis?.requirement.isSalesLead
-                      ? 'Sales Lead'
-                      : 'Not a Sales Lead'}
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-slate-500">
-                    Category: {formatLabel(analysis?.requirement.category || '')}
-                  </p>
-                </div>
-                <div className="rounded-md border border-slate-200/90 bg-slate-50/70 p-3.5">
-                  <p className="text-[11px] text-slate-500">Priority &amp; Policy SLA</p>
-                  <p className="mt-1 text-sm font-bold text-slate-900 uppercase">
-                    {decision?.priority} · {decision?.slaTargetHours}h SLA
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-slate-500">
-                    Confidence: {Math.round((analysis?.confidenceScore || 0) * 100)}%
-                  </p>
-                </div>
-              </div>
-
-              <div className="rounded-md border border-slate-200/80 p-3.5 text-slate-700 leading-relaxed">
-                <strong className="text-slate-900">Routing Rationale: </strong>
-                {decision?.rationale}
-                {decision && renderCitationLinks(decision.evidenceIds)}
-              </div>
-            </div>
-          </Panel>
-
-          {/* 7-Layer Post-Interaction Intelligence Breakdown */}
-          {analysis && (
-            <Panel>
-              <SectionHeader
-                title="Structured 7-Layer Intelligence"
-                description={`Every claim is separated by source classification and validated against ${evidence.length} verified evidence references (${analysis.unverifiedClaimsStripped} unverified citations stripped).`}
-              />
-              <div className="divide-y divide-slate-200/80 text-xs">
-                {/* A. Requirement */}
-                <div className="p-5 space-y-1.5">
-                  <p className="font-semibold text-slate-900 flex items-center gap-1.5">
-                    <FileText className="w-3.5 h-3.5 text-blue-700" />
-                    A. Requirement Intelligence
-                  </p>
-                  <p className="text-slate-800">{analysis.requirement.primaryRequirement}</p>
-                  <p className="text-slate-600">
-                    <strong>Problem:</strong> {analysis.requirement.problemToSolve}
-                  </p>
-                  <p className="text-slate-600">
-                    <strong>Assistance Needed:</strong> {analysis.requirement.assistanceNeeded}
-                  </p>
-                  {renderCitationLinks(analysis.requirement.evidenceIds)}
-                </div>
-
-                {/* B. Intent & C. Outcome */}
-                <div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="p-5 space-y-5 text-xs">
                   <div className="space-y-1.5">
-                    <p className="font-semibold text-slate-900">B. Intent Intelligence</p>
-                    <p className="text-slate-800 font-mono text-[11px]">
-                      {analysis.intent.primaryIntent}
-                    </p>
-                    <p className="text-slate-600">{analysis.intent.customerObjective}</p>
-                    <ul className="text-[11px] text-slate-500 space-y-1 pt-1">
-                      {analysis.intent.unresolvedNeeds.map((n, i) => (
-                        <li key={i}>• Unresolved: {n}</li>
+                    <p className="font-semibold text-slate-900">Key Discussion Points</p>
+                    <ul className="space-y-1 text-slate-700 leading-relaxed">
+                      {analysis.keyDiscussionPoints.map((pt, i) => (
+                        <li key={i}>• {pt}</li>
                       ))}
                     </ul>
                   </div>
-                  <div className="space-y-1.5">
-                    <p className="font-semibold text-slate-900">C. Outcome Intelligence</p>
-                    <StatusText
-                      tone={analysis.outcome.status === 'resolved' ? 'ok' : 'warn'}
-                      label={formatLabel(analysis.outcome.status)}
-                    />
-                    <ul className="text-[11px] text-slate-600 space-y-1 pt-1">
-                      {analysis.outcome.unresolvedItems.map((item, i) => (
-                        <li key={i}>• Open: {item}</li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
 
-                {/* D. Commitments */}
-                <div className="p-5 space-y-2">
-                  <p className="font-semibold text-slate-900">D. Commitment Intelligence</p>
-                  {analysis.commitments.length === 0 ? (
-                    <p className="text-slate-500">No explicit commitments recorded.</p>
-                  ) : (
-                    analysis.commitments.map((c, i) => (
-                      <div
-                        key={i}
-                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-md border border-slate-200/80 p-3"
-                      >
-                        <div>
-                          <p className="text-slate-800">{c.statement}</p>
-                          <p className="text-[11px] text-slate-500">
-                            Party: {formatLabel(c.party)}
-                            {c.dueDateMentioned ? ` · SLA: ${c.dueDateMentioned}` : ''}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-slate-100">
+                    <div className="space-y-2">
+                      <p className="font-semibold text-slate-900">Customer Pain Points</p>
+                      {analysis.painPoints.length === 0 ? (
+                        <p className="text-slate-500">None explicitly stated.</p>
+                      ) : (
+                        analysis.painPoints.map((p, idx) => (
+                          <div key={idx} className="space-y-0.5">
+                            <p className="text-slate-800 leading-relaxed">• {p.text}</p>
+                            <div className="flex items-center gap-2 text-[11px]">
+                              <StatusText
+                                tone={classificationLabel(p.classification).tone}
+                                label={classificationLabel(p.classification).label}
+                              />
+                              {p.evidenceId && (
+                                <button
+                                  type="button"
+                                  onClick={() => setHighlightedEvidenceId(p.evidenceId!)}
+                                  className="font-mono text-blue-700 hover:underline cursor-pointer"
+                                >
+                                  [{p.evidenceId}]
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+
+                    <div className="space-y-2">
+                      <p className="font-semibold text-slate-900">Explicit Requirements</p>
+                      {analysis.explicitRequirements.length === 0 ? (
+                        <p className="text-slate-500">None explicitly stated.</p>
+                      ) : (
+                        analysis.explicitRequirements.map((r, idx) => (
+                          <div key={idx} className="space-y-0.5">
+                            <p className="text-slate-800 leading-relaxed">• {r.text}</p>
+                            <div className="flex items-center gap-2 text-[11px]">
+                              <StatusText
+                                tone={classificationLabel(r.classification).tone}
+                                label={classificationLabel(r.classification).label}
+                              />
+                              {r.evidenceId && (
+                                <button
+                                  type="button"
+                                  onClick={() => setHighlightedEvidenceId(r.evidenceId!)}
+                                  className="font-mono text-blue-700 hover:underline cursor-pointer"
+                                >
+                                  [{r.evidenceId}]
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Escalation, Dissatisfaction & Unresolved Questions */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-slate-100">
+                    <div className="space-y-1.5">
+                      <p className="font-semibold text-slate-900">Unresolved Questions</p>
+                      {analysis.unresolvedQuestions.length === 0 ? (
+                        <p className="text-slate-500">No open questions detected.</p>
+                      ) : (
+                        analysis.unresolvedQuestions.map((q, idx) => (
+                          <p key={idx} className="text-slate-700">
+                            • {q}
                           </p>
+                        ))
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <p className="font-semibold text-slate-900">
+                        Escalation &amp; Dissatisfaction Signals
+                      </p>
+                      {analysis.escalationSignals.length === 0 &&
+                      analysis.dissatisfactionIndicators.length === 0 ? (
+                        <p className="text-slate-500">No explicit escalation or dissatisfaction markers.</p>
+                      ) : (
+                        [...analysis.escalationSignals, ...analysis.dissatisfactionIndicators]
+                          .slice(0, 4)
+                          .map((sig, idx) => (
+                            <div key={idx} className="text-slate-700">
+                              • {sig.text.slice(0, 140)}{' '}
+                              {sig.evidenceId && (
+                                <button
+                                  type="button"
+                                  onClick={() => setHighlightedEvidenceId(sig.evidenceId!)}
+                                  className="font-mono text-blue-700 hover:underline cursor-pointer"
+                                >
+                                  [{sig.evidenceId}]
+                                </button>
+                              )}
+                            </div>
+                          ))
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </Panel>
+
+              {/* Commitments & Deadlines */}
+              <Panel>
+                <SectionHeader
+                  title="Commitments, Owners & Requested Deadlines"
+                  description="Distinguishes company promises, customer-requested deadlines, and ERP-verified SLA breaches."
+                />
+                <div className="divide-y divide-slate-100 text-xs">
+                  {analysis.commitments.length === 0 ? (
+                    <p className="p-5 text-slate-500">No explicit commitments identified.</p>
+                  ) : (
+                    analysis.commitments.map((c) => (
+                      <div key={c.commitmentId} className="p-4 space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-medium text-slate-900">{c.description}</span>
+                          <StatusText
+                            tone={c.status === 'breached_verified' ? 'error' : 'warn'}
+                            label={formatLabel(c.status)}
+                          />
                         </div>
-                        <StatusText
-                          tone={
-                            c.status === 'verifiably_missed'
-                              ? 'error'
-                              : c.status === 'fulfilled'
-                                ? 'ok'
-                                : 'warn'
-                          }
-                          label={formatLabel(c.status)}
-                        />
+                        <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+                          <span>By: {formatLabel(c.promisedBy)}</span>
+                          {c.ownerName && <span>Owner: {c.ownerName}</span>}
+                          {c.requestedDeadline && <span>Deadline: {c.requestedDeadline}</span>}
+                          <StatusText
+                            tone={classificationLabel(c.classification).tone}
+                            label={classificationLabel(c.classification).label}
+                          />
+                          {c.evidenceId && (
+                            <button
+                              type="button"
+                              onClick={() => setHighlightedEvidenceId(c.evidenceId!)}
+                              className="font-mono text-blue-700 hover:underline cursor-pointer"
+                            >
+                              [{c.evidenceId}]
+                            </button>
+                          )}
+                        </div>
                       </div>
                     ))
                   )}
                 </div>
+              </Panel>
 
-                {/* E. Customer Pulse Signals (Observable Only) */}
-                <div className="p-5 space-y-2">
-                  <p className="font-semibold text-slate-900">
-                    E. Customer Pulse Signals (Observable Evidence Only)
-                  </p>
-                  {analysis.customerPulseSignals.map((sig, i) => (
-                    <div key={i} className="rounded-md border border-slate-200/80 p-3 space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-medium text-slate-900">
-                          {formatLabel(sig.signalType)}
-                        </span>
-                        <span className="text-[11px] font-mono text-slate-500">
-                          {formatLabel(sig.classification)}
-                        </span>
-                      </div>
-                      <p className="text-slate-600">{sig.summary}</p>
-                      {sig.directQuote && (
-                        <p className="text-[11px] text-slate-500 italic">
-                          &ldquo;{sig.directQuote}&rdquo;
-                        </p>
-                      )}
-                      {sig.evidenceId && renderCitationLinks([sig.evidenceId])}
-                    </div>
-                  ))}
-                </div>
-
-                {/* F. Operational Signals & G. Risk / Compliance */}
-                <div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Policy, Compliance & Recommended Next Actions */}
+              <Panel>
+                <SectionHeader
+                  title="Policy Grounding, Compliance & Recommended Next Actions"
+                  description="Only approved, effective policies are applied. Draft, expired, and superseded policies are explicitly skipped."
+                />
+                <div className="p-5 space-y-4 text-xs">
                   <div className="space-y-1.5">
-                    <p className="font-semibold text-slate-900">F. Operational Intelligence</p>
-                    {analysis.operationalSignals.processBreakdowns.map((b, i) => (
-                      <p key={i} className="text-slate-700 leading-relaxed">
-                        • {b}
-                      </p>
-                    ))}
-                    {analysis.operationalSignals.trainingOrProcessOpportunities.map((t, i) => (
-                      <p key={i} className="text-slate-600 leading-relaxed">
-                        • Improvement: {t}
-                      </p>
-                    ))}
-                  </div>
-                  <div className="space-y-2">
-                    <p className="font-semibold text-slate-900 flex items-center gap-1.5">
-                      <ShieldAlert className="w-3.5 h-3.5 text-amber-700" />
-                      G. Risk &amp; Compliance Indicators
-                    </p>
-                    {analysis.riskFlags.length === 0 ? (
-                      <p className="text-emerald-700 flex items-center gap-1.5">
-                        <CheckCircle2 className="w-3.5 h-3.5" /> No compliance flags raised.
+                    <p className="font-semibold text-slate-900">Applied Approved Policies</p>
+                    {analysis.policyEvaluation.appliedPolicies.length === 0 ? (
+                      <p className="text-amber-800">
+                        {analysis.policyEvaluation.policyGapMessage || 'No approved category policy matched.'}
                       </p>
                     ) : (
-                      analysis.riskFlags.map((flag) => (
-                        <div
-                          key={flag.flagId}
-                          className="rounded-md border border-amber-200 bg-amber-50/60 p-2.5 space-y-1"
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="font-semibold text-amber-950 flex items-center gap-1">
-                              <AlertTriangle className="w-3 h-3" />
-                              {formatLabel(flag.category)}
-                            </span>
-                            <StatusText
-                              tone={flag.severity === 'high' ? 'error' : 'warn'}
-                              label={flag.severity.toUpperCase()}
-                            />
-                          </div>
-                          <p className="text-amber-950">{flag.description}</p>
-                          <p className="text-[10px] text-amber-800">{flag.disclaimer}</p>
-                        </div>
+                      analysis.policyEvaluation.appliedPolicies.map((p, idx) => (
+                        <p key={idx} className="text-slate-700">
+                          • <span className="font-mono font-semibold">{p.docId} v{p.version}</span>{' '}
+                          (§{p.clauseId} {p.clauseHeading}) — {p.summary}
+                        </p>
                       ))
                     )}
                   </div>
+
+                  {analysis.policyEvaluation.skippedPolicies.length > 0 && (
+                    <div className="pt-2 border-t border-slate-100 space-y-1">
+                      <p className="font-semibold text-slate-700">Explicitly Skipped Policies</p>
+                      {analysis.policyEvaluation.skippedPolicies.map((s, idx) => (
+                        <p key={idx} className="text-slate-500">
+                          • {s.docId} v{s.version} — Skipped ({formatLabel(s.reason)})
+                        </p>
+                      ))}
+                    </div>
+                  )}
+
+                  {analysis.complianceObservations.length > 0 && (
+                    <div className="pt-2 border-t border-slate-100 space-y-1">
+                      <p className="font-semibold text-slate-900">Compliance Observations</p>
+                      {analysis.complianceObservations.map((obs, idx) => (
+                        <p key={idx} className="text-slate-700 flex items-start gap-1.5">
+                          <ShieldAlert className="w-3.5 h-3.5 text-amber-700 shrink-0 mt-0.5" />
+                          <span>{obs}</span>
+                        </p>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="pt-2 border-t border-slate-100 space-y-1">
+                    <p className="font-semibold text-slate-900">Recommended Next Actions</p>
+                    {analysis.recommendedNextActions.map((act, idx) => (
+                      <p key={idx} className="text-slate-700">
+                        {idx + 1}. {act}
+                      </p>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            </Panel>
-          )}
-        </div>
-      </div>
+              </Panel>
+            </div>
+
+            {/* Right 5 Columns: Redacted Transcript & Verified Evidence Provenance */}
+            <div className="lg:col-span-5 space-y-5">
+              <Panel>
+                <SectionHeader
+                  title="Redacted Source Transcript"
+                  description={`PII redacted: ${interaction.totalPiiRedactions} · Primary language: ${analysis.multilingual.primaryLanguage.toUpperCase()} (${analysis.multilingual.communicationStyle})`}
+                />
+                <div className="divide-y divide-slate-100 text-xs">
+                  {interaction.segments.map((seg) => {
+                    const evId = `EV-${seg.segmentId.toUpperCase()}`;
+                    const isHighlighted = highlightedEvidenceId === evId;
+                    return (
+                      <div
+                        key={seg.segmentId}
+                        className={`p-4 space-y-1 transition-colors ${
+                          isHighlighted ? 'bg-blue-50/80' : ''
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                          <span className="font-semibold text-slate-800">{seg.speakerLabel}</span>
+                          <span className="font-mono tabular-nums">
+                            {evId} · {seg.startSec}s–{seg.endSec}s · {seg.detectedLanguage.toUpperCase()}
+                          </span>
+                        </div>
+                        <p className="text-slate-800 leading-relaxed">{seg.redactedText}</p>
+                        {seg.injectionFlagged && (
+                          <p className="text-[11px] text-red-700 font-medium">
+                            Prompt-injection attempt isolated in this segment.
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </Panel>
+
+              <Panel>
+                <SectionHeader
+                  title="Verified Evidence Index (5-Way Provenance)"
+                  description="Distinguishes Customer-Stated, Agent-Stated, Verified External System, AI-Inferred, and Human Review Required."
+                />
+                <div className="divide-y divide-slate-100 text-xs">
+                  {analysis.evidenceReferences.map((ev) => {
+                    const meta = classificationLabel(ev.classification);
+                    const active = highlightedEvidenceId === ev.evidenceId;
+                    return (
+                      <button
+                        key={ev.evidenceId}
+                        type="button"
+                        onClick={() => setHighlightedEvidenceId(ev.evidenceId)}
+                        className={`w-full text-left p-3.5 space-y-1 cursor-pointer transition-colors ${
+                          active ? 'bg-blue-50/80' : 'hover:bg-slate-50/70'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-semibold text-slate-900">
+                            {ev.evidenceId}
+                          </span>
+                          <StatusText tone={meta.tone} label={meta.label} />
+                        </div>
+                        <p className="text-slate-600 leading-relaxed">{ev.quote}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </Panel>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

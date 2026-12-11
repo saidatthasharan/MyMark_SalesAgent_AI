@@ -1,19 +1,37 @@
-import { AllowedActionType, PolicyApprovalStatus, PolicyPrecedenceLevel } from '../src/types/ci';
+// ============================================================================
+// MyMark Conversation Intelligence — API Request Handlers
+// Uses real cryptographic Firebase Auth (server/auth.ts) and HMAC-SHA256
+// webhook verification (server/security.ts), supporting both 2-step
+// approve->execute API flows and 1-click UI approvals, multi-industry demos,
+// review status updates, and human QA sign-off endpoints.
+// ============================================================================
+
+import {
+  AuthenticatedPrincipal,
+  IndustryPresetId,
+  PolicyApprovalStatus,
+  PolicyPrecedenceLevel,
+  SupportedCiLanguage,
+  TenantRole,
+} from '../src/types/ci';
 import {
   assertPermission,
-  AuthError,
   authenticateRequest,
+  AuthError,
   SANDBOX_TENANT_ID,
-  VerifiedCaller,
 } from './auth';
 import { ciStore } from './ciStore';
-import { sandboxCrmErpConnector } from './connectors/sandboxCrmErp';
-import { isRestrictedAction } from './actionEngine';
-import { getWebhookSigningSecret, verifyWebhookSignature } from './security';
+import { INDUSTRY_PRESETS } from './industryPresets';
+import { IngestInteractionPayload } from './ingestion';
+import {
+  getWebhookSigningSecret,
+  hasTenantPermission,
+  verifyWebhookSignature,
+} from './security';
 
 export interface CiHttpRequest {
   method: string;
-  subPath: string; // path relative to /api/ci, e.g. '/workspace', '/interactions/ingest'
+  subPath: string;
   headers: Record<string, string | string[] | undefined>;
   rawBody: string;
   body: Record<string, unknown>;
@@ -29,442 +47,622 @@ function getHeader(
   headers: Record<string, string | string[] | undefined>,
   name: string
 ): string | undefined {
-  const lower = name.toLowerCase();
-  for (const [k, v] of Object.entries(headers)) {
-    if (k.toLowerCase() === lower) {
-      return Array.isArray(v) ? v[0] : v;
-    }
-  }
+  const direct = headers[name] ?? headers[name.toLowerCase()];
+  if (Array.isArray(direct)) return direct[0];
+  return direct;
+}
+
+const VALID_ROLES = new Set<TenantRole>([
+  'tenant_admin',
+  'ops_manager',
+  'approver',
+  'analyst',
+  'reviewer',
+  'auditor',
+]);
+
+function mapSandboxRoleHeader(rawRole?: string): TenantRole | undefined {
+  if (!rawRole) return undefined;
+  const r = rawRole.trim().toLowerCase();
+  if (VALID_ROLES.has(r as TenantRole)) return r as TenantRole;
+  if (r === 'operations_manager') return 'ops_manager';
+  if (r === 'compliance_reviewer') return 'approver';
+  if (r === 'viewer') return 'auditor';
   return undefined;
 }
 
-function toStoreActor(actor: VerifiedCaller) {
-  return {
-    uid: actor.uid,
-    email: actor.email,
-    role: actor.role,
-  };
-}
-
-/**
- * Shared security-enforced Conversation Intelligence route dispatcher.
- * Used identically by Express (`server.ts`) and Netlify Functions (`netlify/functions/api.ts`).
- */
 export async function handleCiRequest(req: CiHttpRequest): Promise<CiHttpResponse> {
+  const method = req.method.toUpperCase();
+  const subPath = req.subPath.replace(/\/+$/, '') || '/';
+
   try {
-    const { method, subPath, headers, rawBody, body, query } = req;
-
-    // 1. Inbound Webhook Ingestion — Authenticated via HMAC-SHA256 + Timestamp Replay Protection
-    const webhookMatch = subPath.match(/^\/webhooks\/([a-zA-Z0-9_-]{2,40})$/);
+    // 1. Inbound Verified HMAC Webhook (supports /webhooks/interaction & /webhooks/:provider)
+    const webhookMatch = subPath.match(/^\/webhooks\/([^/]+)$/);
     if (method === 'POST' && webhookMatch) {
-      const provider = webhookMatch[1];
-      const secret = getWebhookSigningSecret();
-      const signature = getHeader(headers, 'x-mymark-signature');
-      const timestamp = getHeader(headers, 'x-mymark-timestamp');
+      const providerSlug = decodeURIComponent(webhookMatch[1]);
+      const signature = getHeader(req.headers, 'x-mymark-signature');
+      const timestamp = getHeader(req.headers, 'x-mymark-timestamp');
+      const tenantId = (
+        getHeader(req.headers, 'x-mymark-tenant-id') ||
+        getHeader(req.headers, 'x-mymark-tenant') ||
+        (typeof req.body.tenantId === 'string' && req.body.tenantId.trim()) ||
+        SANDBOX_TENANT_ID
+      ).trim();
 
-      const sigCheck = verifyWebhookSignature({
-        rawBody,
+      const verification = verifyWebhookSignature({
+        rawBody: req.rawBody,
         signatureHeader: signature,
         timestampHeader: timestamp,
-        secret,
+        secret: getWebhookSigningSecret(),
       });
-      if (!sigCheck.valid) {
+
+      if (!verification.valid) {
+        ciStore.recordAudit({
+          tenantId,
+          actorId: 'webhook_unverified',
+          actorEmail: `webhook@${providerSlug}`,
+          actorRole: 'webhook_system',
+          action: 'webhook.signature_rejected',
+          resourceType: 'interaction',
+          resourceId: 'webhook',
+          outcome: 'denied',
+          details: verification.reason || 'Webhook verification failed.',
+        });
         return {
           status: 401,
           payload: {
-            error: sigCheck.reason || 'Invalid webhook signature.',
-            code: sigCheck.code || 'WEBHOOK_UNAUTHORIZED',
+            error: verification.reason || 'Invalid webhook signature.',
+            code: verification.code || 'WEBHOOK_AUTH_FAILED',
           },
         };
       }
 
-      const tenantId =
-        typeof body.tenantId === 'string' && body.tenantId.trim()
-          ? body.tenantId.trim()
-          : SANDBOX_TENANT_ID;
+      const payload = req.body as unknown as IngestInteractionPayload;
+      if (!payload.sourceProvider) {
+        payload.sourceProvider = `Webhook (${providerSlug})`;
+      }
 
-      const webhookActor = {
-        uid: `webhook_${provider}`,
-        email: `webhook-${provider}@system.mymark.local`,
-        role: 'ops_manager' as const,
+      const actor = {
+        id: 'webhook_verified',
+        email: `webhook@${payload.sourceProvider || providerSlug}`,
+        role: 'webhook_system' as const,
       };
 
-      const { bundle, wasDuplicate } = ciStore.ingestInteraction(
-        {
-          tenantId,
-          externalRef: String(body.externalRef || ''),
-          sourceProvider: String(body.sourceProvider || provider),
-          sourceChannel: (body.sourceChannel as 'ai_voice_call') || 'ai_voice_call',
-          businessDomain: typeof body.businessDomain === 'string' ? body.businessDomain : undefined,
-          customerRef: String(body.customerRef || 'WEBHOOK_CUSTOMER'),
-          customerName: typeof body.customerName === 'string' ? body.customerName : undefined,
-          verifiedIdentifiers:
-            body.verifiedIdentifiers && typeof body.verifiedIdentifiers === 'object'
-              ? (body.verifiedIdentifiers as Record<string, string>)
-              : undefined,
-          agentRef: typeof body.agentRef === 'string' ? body.agentRef : `webhook_${provider}`,
-          agentType:
-            (body.agentType as 'third_party_ai_caller') || 'third_party_ai_caller',
-          durationSec: typeof body.durationSec === 'number' ? body.durationSec : undefined,
-          mediaStorageRef:
-            typeof body.mediaStorageRef === 'string' ? body.mediaStorageRef : undefined,
-          consentMetadata:
-            body.consentMetadata && typeof body.consentMetadata === 'object'
-              ? (body.consentMetadata as {
-                  recordingNoticeProvided: boolean;
-                  consentStatus: 'captured' | 'not_supplied' | 'declined';
-                })
-              : undefined,
-          isSandboxData: Boolean(body.isSandboxData ?? true),
-          segments: Array.isArray(body.segments) ? (body.segments as never[]) : undefined,
-          rawTranscriptText:
-            typeof body.rawTranscriptText === 'string' ? body.rawTranscriptText : undefined,
-        },
-        webhookActor
-      );
+      const { interaction, duplicate, wasDuplicate } = ciStore.ingestInteraction({
+        tenantId,
+        payload,
+        actor,
+      });
 
-      let finalBundle = bundle;
-      if (body.autoAnalyze !== false && !bundle.analysis) {
-        finalBundle = await ciStore.analyzeInteraction(
+      let bundle = ciStore.buildBundle(tenantId, interaction.interactionId);
+      if (!duplicate) {
+        const analysed = await ciStore.analyzeInteraction({
           tenantId,
-          bundle.interaction.interactionId,
-          webhookActor,
-          { preferLiveGemini: false }
-        );
+          interactionId: interaction.interactionId,
+          principal: {
+            uid: 'webhook_verified',
+            email: actor.email,
+            displayName: `Webhook (${providerSlug})`,
+            role: 'ops_manager',
+            tenantId,
+            authMode: 'sandbox_preview',
+          },
+        });
+        bundle = analysed.bundle;
       }
 
       return {
-        status: wasDuplicate ? 200 : 201,
+        status: duplicate ? 200 : 201,
         payload: {
+          status: duplicate ? 'duplicate_ignored' : 'ingested',
+          duplicate,
           wasDuplicate,
-          interactionId: finalBundle.interaction.interactionId,
-          bundle: finalBundle,
+          interaction: bundle.interaction,
+          bundle,
         },
       };
     }
 
-    // All other /api/ci/* endpoints require verified Firebase ID token + Tenant RBAC
-    const actor = await authenticateRequest({
-      authorizationHeader: getHeader(headers, 'authorization'),
-      tenantIdHeader: getHeader(headers, 'x-mymark-tenant-id') || query.tenantId,
-      sandboxPreviewHeader: getHeader(headers, 'x-mymark-sandbox-preview'),
+    // All remaining endpoints require authenticated caller + tenant scope
+    const caller = await authenticateRequest({
+      authorizationHeader: getHeader(req.headers, 'authorization'),
+      tenantIdHeader:
+        getHeader(req.headers, 'x-mymark-tenant-id') || getHeader(req.headers, 'x-tenant-id'),
+      sandboxPreviewHeader:
+        getHeader(req.headers, 'x-mymark-sandbox-preview') ||
+        getHeader(req.headers, 'x-sandbox-preview'),
     });
 
-    // 2. GET /api/ci/workspace
+    // In Sandbox Preview mode ONLY, allow X-CI-Role header to simulate RBAC roles cleanly
+    const sandboxRole =
+      caller.authMode === 'sandbox_preview'
+        ? mapSandboxRoleHeader(getHeader(req.headers, 'x-ci-role'))
+        : undefined;
+
+    const principal: AuthenticatedPrincipal = {
+      uid: caller.uid,
+      email: caller.email,
+      displayName: caller.displayName,
+      role: sandboxRole ?? caller.role,
+      tenantId: caller.tenantId,
+      authMode: caller.authMode,
+    };
+
+    const effectiveCaller = { ...caller, role: principal.role };
+
+    // 2. Full Tenant Workspace Snapshot
     if (method === 'GET' && subPath === '/workspace') {
-      assertPermission(actor, 'view_intelligence');
-      const snapshot = ciStore.getWorkspaceSnapshot(actor.tenantId);
+      assertPermission(effectiveCaller, 'view_intelligence');
       return {
         status: 200,
-        payload: {
-          actor: {
-            uid: actor.uid,
-            email: actor.email,
-            tenantId: actor.tenantId,
-            role: actor.role,
-            isSandboxPreview: actor.authMode === 'sandbox_preview',
-          },
-          ...snapshot,
-        },
+        payload: ciStore.getWorkspaceSnapshot(principal),
       };
     }
 
-    // 3. GET /api/ci/pulse
+    // 2b. Customer Pulse Direct Endpoint
     if (method === 'GET' && subPath === '/pulse') {
-      assertPermission(actor, 'view_intelligence');
+      assertPermission(effectiveCaller, 'view_intelligence');
       return {
         status: 200,
-        payload: ciStore.computeCustomerPulse(actor.tenantId),
+        payload: ciStore.computeCustomerPulse(principal.tenantId),
       };
     }
 
-    // 4. POST /api/ci/interactions/ingest
+    // 3. Ingest Completed Interaction (Authenticated UI / API)
     if (method === 'POST' && subPath === '/interactions/ingest') {
-      assertPermission(actor, 'ingest_interaction');
-      const { bundle, wasDuplicate } = ciStore.ingestInteraction(
-        {
-          tenantId: actor.tenantId,
-          externalRef: String(body.externalRef || `MANUAL-${Date.now()}`),
-          sourceProvider: String(body.sourceProvider || 'Manual Transcript Ingestion'),
-          sourceChannel: (body.sourceChannel as 'manual_entry') || 'manual_entry',
-          businessDomain: typeof body.businessDomain === 'string' ? body.businessDomain : undefined,
-          customerRef: String(body.customerRef || 'UNVERIFIED'),
-          customerName: typeof body.customerName === 'string' ? body.customerName : undefined,
-          verifiedIdentifiers:
-            body.verifiedIdentifiers && typeof body.verifiedIdentifiers === 'object'
-              ? (body.verifiedIdentifiers as Record<string, string>)
-              : undefined,
-          agentRef: typeof body.agentRef === 'string' ? body.agentRef : 'external_agent',
-          agentType:
-            (body.agentType as 'third_party_ai_caller') || 'third_party_ai_caller',
-          durationSec: typeof body.durationSec === 'number' ? body.durationSec : undefined,
-          mediaStorageRef:
-            typeof body.mediaStorageRef === 'string' ? body.mediaStorageRef : undefined,
-          consentMetadata:
-            body.consentMetadata && typeof body.consentMetadata === 'object'
-              ? (body.consentMetadata as {
-                  recordingNoticeProvided: boolean;
-                  consentStatus: 'captured' | 'not_supplied' | 'declined';
-                })
-              : undefined,
-          isSandboxData: Boolean(body.isSandboxData ?? true),
-          segments: Array.isArray(body.segments) ? (body.segments as never[]) : undefined,
-          rawTranscriptText:
-            typeof body.rawTranscriptText === 'string' ? body.rawTranscriptText : undefined,
-        },
-        toStoreActor(actor)
-      );
+      assertPermission(effectiveCaller, 'ingest_interaction');
 
-      let finalBundle = bundle;
-      if (body.autoAnalyze !== false && !bundle.analysis) {
-        finalBundle = await ciStore.analyzeInteraction(
-          actor.tenantId,
-          bundle.interaction.interactionId,
-          toStoreActor(actor),
-          { preferLiveGemini: Boolean(body.preferLiveGemini) }
-        );
+      const payload = req.body as unknown as IngestInteractionPayload;
+      const { interaction, duplicate, wasDuplicate } = ciStore.ingestInteraction({
+        tenantId: principal.tenantId,
+        payload,
+        actor: { id: principal.uid, email: principal.email, role: principal.role },
+      });
+
+      let analysis = null;
+      let actions = null;
+      let bundle = ciStore.buildBundle(principal.tenantId, interaction.interactionId);
+      if (req.body.autoAnalyse === true && !duplicate) {
+        const res = await ciStore.analyzeInteraction({
+          tenantId: principal.tenantId,
+          interactionId: interaction.interactionId,
+          principal,
+        });
+        analysis = res.analysis;
+        actions = res.actions;
+        bundle = res.bundle;
       }
 
       return {
-        status: wasDuplicate ? 200 : 201,
-        payload: { wasDuplicate, bundle: finalBundle },
+        status: duplicate ? 200 : 201,
+        payload: { duplicate, wasDuplicate, interaction: bundle.interaction, analysis, actions, bundle },
       };
     }
 
-    // 5. POST /api/ci/interactions/:id/analyze
-    const analyzeMatch = subPath.match(/^\/interactions\/([a-zA-Z0-9_-]+)\/analyze$/);
-    if (method === 'POST' && analyzeMatch) {
-      assertPermission(actor, 'view_intelligence');
-      const interactionId = analyzeMatch[1];
-      const bundle = await ciStore.analyzeInteraction(
-        actor.tenantId,
+    // 4a. Multi-Industry Demo Scenario Trigger (Enterprise SaaS, Healthcare, Logistics, Ambiguous)
+    if (method === 'POST' && subPath === '/demo/multi-industry-scenario') {
+      assertPermission(effectiveCaller, 'ingest_interaction');
+
+      const scenario = String(req.body.scenario || 'enterprise_saas');
+      const suffix = `${Date.now().toString().slice(-5)}-${Math.floor(Math.random() * 100)}`;
+
+      let payload: IngestInteractionPayload;
+      if (scenario === 'healthcare') {
+        payload = {
+          externalInteractionId: `HLTH-FEED-${suffix}`,
+          sourceProvider: 'MedBridge Clinical Inbox (Post-Interaction)',
+          sourceType: 'email_gateway',
+          channel: 'customer_email',
+          businessDomain: 'Healthcare & HealthTech',
+          identityClaims: {
+            claimedName: 'Dr. Karthik Menon',
+            customerId: 'CUST-HLTH-6201',
+            applicationId: 'CASE-HLTH-2026-6201',
+          },
+          segments: [
+            {
+              speaker: 'customer',
+              speakerLabel: 'Dr. Karthik Menon (Apollo Care)',
+              startSec: 0,
+              endSec: 16,
+              text: 'Our HL7 FHIR diagnostic report feed for CASE-HLTH-2026-6201 has been stuck for 19 hours. Outpatient lab results are delayed and clinicians need sync restored by today EOD.',
+              transcriptConfidence: 0.96,
+            },
+            {
+              speaker: 'agent',
+              speakerLabel: 'Clinical Support Specialist',
+              startSec: 17,
+              endSec: 26,
+              text: 'Thank you Dr. Menon. I will submit the redacted interface diagnostics to Clinical Systems Engineering and send a status update within 2 hours.',
+              transcriptConfidence: 0.95,
+            },
+          ],
+        };
+      } else if (scenario === 'logistics') {
+        payload = {
+          externalInteractionId: `LOG-SHIP-${suffix}`,
+          sourceProvider: 'FreightDesk Contact Centre Recorder',
+          sourceType: 'contact_centre_executive',
+          channel: 'human_voice_call',
+          businessDomain: 'Logistics & Supply Chain',
+          identityClaims: {
+            claimedName: 'Meera Kulkarni',
+            customerId: 'CUST-MFG-4105',
+            applicationId: 'SHIP-MFG-2026-4105',
+          },
+          segments: [
+            {
+              speaker: 'customer',
+              speakerLabel: 'Meera Kulkarni (Vanguard Cold-Chain)',
+              startSec: 0,
+              endSec: 15,
+              text: 'Consignment SHIP-MFG-2026-4105 has been on cold chain warehouse hold for 28 hours with a temperature excursion alert. Very frustrating — please re-dispatch urgently before 6 PM.',
+              transcriptConfidence: 0.94,
+            },
+            {
+              speaker: 'agent',
+              speakerLabel: 'Control Tower Executive',
+              startSec: 16,
+              endSec: 25,
+              text: 'Understood Ms. Kulkarni. We are escalating SHIP-MFG-2026-4105 to the Freight Control Tower and will confirm priority carrier dispatch.',
+              transcriptConfidence: 0.95,
+            },
+          ],
+        };
+      } else if (scenario === 'ambiguous_category') {
+        payload = {
+          externalInteractionId: `GEN-CHAT-${suffix}`,
+          sourceProvider: 'Enterprise Web Chat Archive',
+          sourceType: 'chat_platform',
+          channel: 'chat_conversation',
+          businessDomain: 'General Enterprise',
+          identityClaims: { customerId: 'CUST-SAAS-7710' },
+          segments: [
+            {
+              speaker: 'customer',
+              speakerLabel: 'Priya Nair',
+              startSec: 0,
+              endSec: 10,
+              text: 'Hi team, we wanted to share general observations about the partner conference booth schedule and speaker briefing deck.',
+              transcriptConfidence: 0.95,
+            },
+          ],
+        };
+      } else {
+        payload = {
+          externalInteractionId: `SAAS-SSO-${suffix}`,
+          sourceProvider: 'CloudMeet AI Recorder (Post-Call)',
+          sourceType: 'meeting_recorder',
+          channel: 'meeting_transcript',
+          businessDomain: 'Enterprise SaaS',
+          identityClaims: {
+            claimedName: 'Priya Nair',
+            customerId: 'CUST-SAAS-7710',
+            applicationId: 'SUB-SAAS-2026-7710',
+          },
+          segments: [
+            {
+              speaker: 'customer',
+              speakerLabel: 'Priya Nair (VP Engineering)',
+              startSec: 0,
+              endSec: 16,
+              text: 'Hamara production SSO outage chal raha hai since morning on SUB-SAAS-2026-7710. SAML login broken hai aur 11 hours ho gaye — 240 engineers blocked hain. Urgent fix chahiye by today EOD, warna renewal risk hoga.',
+              transcriptConfidence: 0.94,
+            },
+            {
+              speaker: 'agent',
+              speakerLabel: 'Customer Success Manager',
+              startSec: 17,
+              endSec: 26,
+              text: 'We completely understand the urgency Priya. I am escalating SUB-SAAS-2026-7710 to Tier-2 Engineering for SAML rotation and will follow up within 2 hours.',
+              transcriptConfidence: 0.95,
+            },
+          ],
+        };
+      }
+
+      const { interaction } = ciStore.ingestInteraction({
+        tenantId: principal.tenantId,
+        payload,
+        actor: { id: principal.uid, email: principal.email, role: principal.role },
+      });
+
+      const result = await ciStore.analyzeInteraction({
+        tenantId: principal.tenantId,
+        interactionId: interaction.interactionId,
+        principal,
+      });
+
+      return { status: 201, payload: { ...result } };
+    }
+
+    // 4b. Preserved Telugu/Tenglish Financial-Services Fixture Scenario (HTTP 200 with bundle)
+    if (method === 'POST' && subPath === '/demo/telugu-support-scenario') {
+      assertPermission(effectiveCaller, 'ingest_interaction');
+      const result = await ciStore.runTeluguSupportDemoScenario(principal.tenantId, principal);
+      return { status: 200, payload: { ...result } };
+    }
+
+    // 5. Analyse Completed Interaction
+    const analyseMatch = subPath.match(/^\/interactions\/([^/]+)\/analyse$/);
+    if (method === 'POST' && analyseMatch) {
+      assertPermission(effectiveCaller, 'ingest_interaction');
+      const interactionId = decodeURIComponent(analyseMatch[1]);
+      const result = await ciStore.analyzeInteraction({
+        tenantId: principal.tenantId,
         interactionId,
-        toStoreActor(actor),
-        { preferLiveGemini: Boolean(body.preferLiveGemini) }
-      );
-      return { status: 200, payload: { bundle } };
+        principal,
+      });
+      return { status: 200, payload: { ...result } };
     }
 
-    // 6. POST /api/ci/actions/:id/approve
-    const approveMatch = subPath.match(/^\/actions\/([a-zA-Z0-9_-]+)\/approve$/);
-    if (method === 'POST' && approveMatch) {
-      assertPermission(actor, 'approve_actions');
-      const bundle = ciStore.approveAction(
-        actor.tenantId,
-        approveMatch[1],
-        toStoreActor(actor)
-      );
-      return { status: 200, payload: { bundle } };
-    }
-
-    // 7. POST /api/ci/actions/:id/reject
-    const rejectMatch = subPath.match(/^\/actions\/([a-zA-Z0-9_-]+)\/reject$/);
-    if (method === 'POST' && rejectMatch) {
-      assertPermission(actor, 'approve_actions');
-      const reason = typeof body.reason === 'string' ? body.reason : 'Rejected by reviewer.';
-      const bundle = ciStore.rejectAction(
-        actor.tenantId,
-        rejectMatch[1],
-        reason,
-        toStoreActor(actor)
-      );
-      return { status: 200, payload: { bundle } };
-    }
-
-    // 8. POST /api/ci/actions/:id/execute
-    const executeMatch = subPath.match(/^\/actions\/([a-zA-Z0-9_-]+)\/execute$/);
-    if (method === 'POST' && executeMatch) {
-      assertPermission(actor, 'execute_sandbox_actions');
-      // Also guard direct restricted actionType test requests
+    // 5b. Update Interaction Human Review Status
+    const reviewMatch = subPath.match(/^\/interactions\/([^/]+)\/review$/);
+    if (method === 'POST' && reviewMatch) {
+      assertPermission(effectiveCaller, 'ingest_interaction');
+      const interactionId = decodeURIComponent(reviewMatch[1]);
+      const reviewStatus = req.body.reviewStatus;
       if (
-        typeof body.actionType === 'string' &&
-        isRestrictedAction(body.actionType as AllowedActionType)
+        reviewStatus !== 'pending_review' &&
+        reviewStatus !== 'reviewed' &&
+        reviewStatus !== 'escalated'
       ) {
-        return {
-          status: 403,
-          payload: {
-            error: `Action "${body.actionType}" is Tier 4 RESTRICTED and permanently blocked from automated execution.`,
-            code: 'RESTRICTED_ACTION_PROHIBITED',
-          },
-        };
+        return { status: 400, payload: { error: 'Invalid reviewStatus.', code: 'INVALID_INPUT' } };
       }
-      const { bundle, executionRecord } = ciStore.executeAction(
-        actor.tenantId,
-        executeMatch[1],
-        toStoreActor(actor)
-      );
-      if (executionRecord.status === 'blocked') {
-        return {
-          status: 403,
-          payload: {
-            error: executionRecord.externalResponseSummary,
-            code: 'RESTRICTED_ACTION_PROHIBITED',
-            bundle,
-            executionRecord,
-          },
-        };
-      }
-      return { status: 200, payload: { bundle, executionRecord } };
+      const interaction = ciStore.updateInteractionReviewStatus({
+        tenantId: principal.tenantId,
+        interactionId,
+        reviewStatus,
+        principal,
+      });
+      return { status: 200, payload: { interaction } };
     }
 
-    // 9. POST /api/ci/policies
-    if (method === 'POST' && subPath === '/policies') {
-      assertPermission(actor, 'manage_policies');
-      const docId = String(body.docId || `POL-CUSTOM-${Date.now().toString().slice(-4)}`);
-      const title = String(body.title || '').trim();
-      if (!title) {
-        return {
-          status: 400,
-          payload: { error: 'Policy title is required.', code: 'INVALID_INPUT' },
-        };
-      }
-      const approvalStatus: PolicyApprovalStatus =
-        body.approvalStatus === 'approved' && actor.role === 'tenant_admin'
-          ? 'approved'
-          : 'draft';
-      const created = ciStore.addPolicy(
-        actor.tenantId,
-        {
-          docId,
-          title,
-          category: String(body.category || 'application_support'),
-          owner: String(body.owner || actor.email),
-          department: String(body.department || 'Application Support'),
-          version: String(body.version || '1.0'),
-          effectiveDate: String(body.effectiveDate || new Date().toISOString()),
-          expiryDate: String(
-            body.expiryDate || new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString()
-          ),
-          approvalStatus,
-          approvedBy: approvalStatus === 'approved' ? actor.email : undefined,
-          approvedAt: approvalStatus === 'approved' ? new Date().toISOString() : undefined,
-          precedenceLevel: (body.precedenceLevel as PolicyPrecedenceLevel) || 'department_sop',
-          geography: String(body.geography || 'India'),
-          businessUnit: String(body.businessUnit || 'Enterprise Operations'),
-          sourceRef: String(body.sourceRef || `uploaded/${docId}.md`),
-          accessClassification: 'internal',
-          sections: Array.isArray(body.sections) && body.sections.length > 0
-            ? (body.sections as never[])
-            : [
-                {
-                  clauseId: '1.1',
-                  heading: String(body.clauseHeading || 'Operational Policy Clause'),
-                  body: String(body.clauseBody || title),
-                  slaHours: typeof body.slaHours === 'number' ? body.slaHours : undefined,
-                  requiredDepartment:
-                    typeof body.department === 'string' ? body.department : undefined,
-                },
-              ],
+    // 6a. Approve or Reject Proposed Action
+    const actionDecisionMatch = subPath.match(/^\/actions\/([^/]+)\/(approve|reject)$/);
+    if (method === 'POST' && actionDecisionMatch) {
+      const actionId = decodeURIComponent(actionDecisionMatch[1]);
+      const decision = actionDecisionMatch[2] as 'approve' | 'reject';
+      const executeImmediately = req.body.executeImmediately === true;
+      const outcome = ciStore.decideAction({
+        tenantId: principal.tenantId,
+        actionId,
+        decision,
+        executeImmediately,
+        reason: typeof req.body.reason === 'string' ? req.body.reason : undefined,
+        principal,
+      });
+      return {
+        status: outcome.httpStatus,
+        payload: {
+          ok: outcome.ok,
+          message: outcome.message,
+          action: outcome.action,
+          bundle: outcome.bundle,
+          handoffRecord: 'handoffRecord' in outcome ? outcome.handoffRecord : undefined,
+          executionRecord: 'executionRecord' in outcome ? outcome.executionRecord : undefined,
+          idempotentReplay: 'idempotentReplay' in outcome ? outcome.idempotentReplay : false,
         },
-        toStoreActor(actor)
-      );
-      return { status: 201, payload: { policy: created } };
+      };
     }
 
-    // 10. POST /api/ci/policies/:id/status
-    const polStatusMatch = subPath.match(/^\/policies\/([a-zA-Z0-9_.-]+)\/status$/);
-    if (method === 'POST' && polStatusMatch) {
-      assertPermission(actor, 'approve_policies');
-      const status = body.approvalStatus as PolicyApprovalStatus;
-      if (!['draft', 'approved', 'superseded', 'expired'].includes(status)) {
+    // 6b. Execute Approved Proposed Action (2-step governed execution + Tier 4 hard-block)
+    const actionExecMatch = subPath.match(/^\/actions\/([^/]+)\/execute$/);
+    if (method === 'POST' && actionExecMatch) {
+      if (!hasTenantPermission(principal.role, 'execute_sandbox_actions')) {
         return {
-          status: 400,
-          payload: { error: 'Invalid policy approval status.', code: 'INVALID_INPUT' },
+          status: 403,
+          payload: { error: 'Your role cannot execute governed actions.', code: 'FORBIDDEN' },
         };
       }
-      const updated = ciStore.updatePolicyStatus(
-        actor.tenantId,
-        polStatusMatch[1],
-        status,
-        toStoreActor(actor)
-      );
+      const actionId = decodeURIComponent(actionExecMatch[1]);
+      const outcome = ciStore.executeAction({
+        tenantId: principal.tenantId,
+        actionId,
+        principal,
+        requestedActionTypeOverride:
+          typeof req.body.actionType === 'string' ? req.body.actionType : undefined,
+      });
+      return {
+        status: outcome.httpStatus,
+        payload: {
+          ok: outcome.ok,
+          message: outcome.message,
+          action: outcome.action,
+          bundle: outcome.bundle,
+          handoffRecord: 'handoffRecord' in outcome ? outcome.handoffRecord : undefined,
+          executionRecord: 'executionRecord' in outcome ? outcome.executionRecord : undefined,
+          idempotentReplay: 'idempotentReplay' in outcome ? outcome.idempotentReplay : false,
+        },
+      };
+    }
+
+    // 7. Create Policy Document
+    if (method === 'POST' && subPath === '/policies') {
+      assertPermission(effectiveCaller, 'manage_policies');
+      const docId = String(req.body.docId || '').trim();
+      const title = String(req.body.title || '').trim();
+      const category = String(req.body.category || 'general_review').trim();
+      const department = String(req.body.department || 'Operations Review Queue').trim();
+      const clauseBody = String(req.body.clauseBody || '').trim();
+      if (!docId || !title || !clauseBody) {
+        return {
+          status: 400,
+          payload: { error: 'docId, title, and clauseBody are required.', code: 'INVALID_INPUT' },
+        };
+      }
+
+      const validStatuses: PolicyApprovalStatus[] = ['approved', 'draft', 'expired', 'superseded'];
+      const approvalStatus: PolicyApprovalStatus = validStatuses.includes(
+        req.body.approvalStatus as PolicyApprovalStatus
+      )
+        ? (req.body.approvalStatus as PolicyApprovalStatus)
+        : 'draft';
+
+      const validPrecedence: PolicyPrecedenceLevel[] = [
+        'regulatory',
+        'corporate_policy',
+        'business_unit',
+        'product_rule',
+        'department_sop',
+        'local_workflow',
+      ];
+      const precedenceLevel: PolicyPrecedenceLevel = validPrecedence.includes(
+        req.body.precedenceLevel as PolicyPrecedenceLevel
+      )
+        ? (req.body.precedenceLevel as PolicyPrecedenceLevel)
+        : 'department_sop';
+
+      const doc = ciStore.addPolicy(principal.tenantId, principal, {
+        docId,
+        title,
+        version: String(req.body.version || '1.0').trim(),
+        industryTag:
+          typeof req.body.industryTag === 'string' && req.body.industryTag.trim()
+            ? req.body.industryTag.trim()
+            : ciStore.getTenantConfig(principal.tenantId).industryDomain,
+        category,
+        department,
+        owner: String(req.body.owner || principal.displayName).trim(),
+        precedenceLevel,
+        approvalStatus,
+        effectiveDate:
+          typeof req.body.effectiveDate === 'string'
+            ? req.body.effectiveDate
+            : '2026-01-01T00:00:00.000Z',
+        expiryDate:
+          typeof req.body.expiryDate === 'string'
+            ? req.body.expiryDate
+            : '2028-12-31T23:59:59.000Z',
+        jurisdiction: String(req.body.jurisdiction || 'Global').trim(),
+        sections: [
+          {
+            clauseId: '1.1',
+            heading: String(req.body.clauseHeading || 'Primary Policy Rule').trim(),
+            body: clauseBody,
+            slaHours:
+              typeof req.body.slaHours === 'number' && req.body.slaHours > 0
+                ? req.body.slaHours
+                : undefined,
+            requiredDepartment: department,
+          },
+        ],
+      });
+
+      return { status: 201, payload: { policy: doc } };
+    }
+
+    // 8. Update Policy Approval Status
+    const policyStatusMatch = subPath.match(/^\/policies\/([^/]+)\/status$/);
+    if (method === 'POST' && policyStatusMatch) {
+      assertPermission(effectiveCaller, 'manage_policies');
+      const docId = decodeURIComponent(policyStatusMatch[1]);
+      const nextStatus = req.body.approvalStatus as PolicyApprovalStatus;
+      if (!['approved', 'draft', 'expired', 'superseded'].includes(nextStatus)) {
+        return { status: 400, payload: { error: 'Invalid approvalStatus.', code: 'INVALID_INPUT' } };
+      }
+      const updated = ciStore.updatePolicyStatus(principal.tenantId, principal, docId, nextStatus);
+      if (!updated) {
+        return { status: 404, payload: { error: 'Policy not found.', code: 'NOT_FOUND' } };
+      }
       return { status: 200, payload: { policy: updated } };
     }
 
-    // 11. POST /api/ci/connectors/:id/health
-    const connHealthMatch = subPath.match(/^\/connectors\/([a-zA-Z0-9_-]+)\/health$/);
-    if (method === 'POST' && connHealthMatch) {
-      assertPermission(actor, 'manage_connectors');
-      const connectorId = connHealthMatch[1];
-      if (connectorId.includes('sandbox')) {
-        const result = sandboxCrmErpConnector.healthCheck(actor.tenantId);
-        ciStore.recordAudit(
-          actor.tenantId,
-          toStoreActor(actor),
-          'CONNECTOR_HEALTH_CHECK',
-          'connector',
-          connectorId,
-          result.message
-        );
-        return { status: 200, payload: result };
-      }
-      return {
-        status: 200,
-        payload: {
-          healthy: false,
-          message:
-            'Connector is marked Not Connected (future MyMark ecosystem contract). No external credentials configured.',
-          checkedAt: new Date().toISOString(),
-        },
-      };
+    // 9. Update Tenant Configuration
+    if (method === 'POST' && subPath === '/tenant/config') {
+      assertPermission(effectiveCaller, 'manage_tenant');
+      const validLangs: SupportedCiLanguage[] = ['en', 'hi', 'te', 'ta', 'kn', 'ml'];
+      const requestedPreset =
+        typeof req.body.industryPresetId === 'string' &&
+        req.body.industryPresetId in INDUSTRY_PRESETS
+          ? (req.body.industryPresetId as IndustryPresetId)
+          : undefined;
+
+      const updated = ciStore.updateTenantConfig(principal.tenantId, principal, {
+        organizationName:
+          typeof req.body.organizationName === 'string' ? req.body.organizationName : undefined,
+        industryPresetId: requestedPreset,
+        industryDomain:
+          typeof req.body.industryDomain === 'string' ? req.body.industryDomain : undefined,
+        terminology:
+          req.body.terminology && typeof req.body.terminology === 'object'
+            ? (req.body.terminology as TenantConfigPatch['terminology'])
+            : undefined,
+        reportingLanguage: validLangs.includes(req.body.reportingLanguage as SupportedCiLanguage)
+          ? (req.body.reportingLanguage as SupportedCiLanguage)
+          : undefined,
+        interactionCategories: Array.isArray(req.body.interactionCategories)
+          ? req.body.interactionCategories.map(String)
+          : undefined,
+        issueCategories: Array.isArray(req.body.issueCategories)
+          ? req.body.issueCategories.map(String)
+          : undefined,
+        minCohortSize:
+          typeof req.body.minCohortSize === 'number' ? req.body.minCohortSize : undefined,
+        retentionDays:
+          typeof req.body.retentionDays === 'number' ? req.body.retentionDays : undefined,
+        workflowSettings:
+          req.body.workflowSettings && typeof req.body.workflowSettings === 'object'
+            ? (req.body.workflowSettings as TenantConfigPatch['workflowSettings'])
+            : undefined,
+      });
+
+      return { status: 200, payload: { tenantConfig: updated } };
     }
 
-    // 12. POST /api/ci/evaluate
+    // 10. Execute Automated QA Evaluation Benchmark
     if (method === 'POST' && subPath === '/evaluate') {
-      assertPermission(actor, 'view_intelligence');
-      const benchmarkId = String(body.benchmarkId || 'bench_te_loan_support');
-      const run = await ciStore.runEvaluationBenchmark(
-        actor.tenantId,
+      assertPermission(effectiveCaller, 'ingest_interaction');
+      const benchmarkId = String(req.body.benchmarkId || '').trim();
+      if (!benchmarkId) {
+        return { status: 400, payload: { error: 'benchmarkId is required.', code: 'INVALID_INPUT' } };
+      }
+      const run = await ciStore.runEvaluationBenchmark({
+        tenantId: principal.tenantId,
         benchmarkId,
-        toStoreActor(actor)
-      );
+        principal,
+      });
       return { status: 200, payload: { run } };
     }
 
-    // 13. POST /api/ci/demo/telugu-support-scenario
-    if (method === 'POST' && subPath === '/demo/telugu-support-scenario') {
-      assertPermission(actor, 'ingest_interaction');
-      const result = await ciStore.runTeluguSupportDemoScenario(
-        actor.tenantId,
-        toStoreActor(actor),
-        { preferLiveGemini: Boolean(body.preferLiveGemini) }
-      );
-      return { status: 200, payload: result };
+    // 10b. Record Human QA Review Sign-Off on Benchmark Run
+    const evalReviewMatch = subPath.match(/^\/evaluate\/([^/]+)\/human-review$/);
+    if (method === 'POST' && evalReviewMatch) {
+      assertPermission(effectiveCaller, 'approve_actions');
+      const runId = decodeURIComponent(evalReviewMatch[1]);
+      const status = req.body.status;
+      if (status !== 'human_verified' && status !== 'human_rejected') {
+        return {
+          status: 400,
+          payload: { error: 'status must be human_verified or human_rejected.', code: 'INVALID_INPUT' },
+        };
+      }
+      const updated = ciStore.recordEvalHumanReview({
+        tenantId: principal.tenantId,
+        runId,
+        status,
+        notes: typeof req.body.notes === 'string' ? req.body.notes : undefined,
+        principal,
+      });
+      if (!updated) {
+        return { status: 404, payload: { error: 'Evaluation run not found.', code: 'NOT_FOUND' } };
+      }
+      return { status: 200, payload: { run: updated } };
     }
 
-    // 14. POST /api/ci/tenant/config
-    if (method === 'POST' && subPath === '/tenant/config') {
-      assertPermission(actor, 'manage_tenant');
-      const state = ciStore.getOrCreateTenant(actor.tenantId);
-      if (
-        typeof body.minCohortSize === 'number' &&
-        body.minCohortSize >= 1 &&
-        body.minCohortSize <= 100
-      ) {
-        state.config.minCohortSize = Math.floor(body.minCohortSize);
-      }
-      if (
-        typeof body.retentionDays === 'number' &&
-        body.retentionDays >= 7 &&
-        body.retentionDays <= 365
-      ) {
-        state.config.retentionDays = Math.floor(body.retentionDays);
-      }
-      state.config.updatedAt = new Date().toISOString();
-      ciStore.recordAudit(
-        actor.tenantId,
-        toStoreActor(actor),
-        'TENANT_CONFIG_UPDATED',
-        'tenant_config',
-        actor.tenantId,
-        `Updated tenant governance configuration (minCohortSize=${state.config.minCohortSize}, retentionDays=${state.config.retentionDays}).`
-      );
-      return { status: 200, payload: { tenantConfig: state.config } };
+    // 11. Reset Sandbox Workspace (Tenant Admin only)
+    if (method === 'POST' && subPath === '/workspace/reset') {
+      assertPermission(effectiveCaller, 'manage_tenant');
+      ciStore.resetTenant(principal.tenantId);
+      return {
+        status: 200,
+        payload: ciStore.getWorkspaceSnapshot(principal) as unknown as Record<string, unknown>,
+      };
     }
 
     return {
       status: 404,
-      payload: { error: `CI endpoint not found: ${method} /api/ci${subPath}`, code: 'NOT_FOUND' },
+      payload: { error: `Unknown CI endpoint: ${method} ${subPath}`, code: 'NOT_FOUND' },
     };
   } catch (err) {
     if (err instanceof AuthError) {
@@ -473,17 +671,25 @@ export async function handleCiRequest(req: CiHttpRequest): Promise<CiHttpRespons
         payload: { error: err.message, code: err.code },
       };
     }
-    const message = err instanceof Error ? err.message : 'Unexpected server error.';
-    const isClientError =
-      /not found|required|invalid|requires explicit human approval|cannot|not permitted|prohibited/i.test(
-        message
-      );
+    const msg = err instanceof Error ? err.message : 'Unexpected Conversation Intelligence error.';
     return {
-      status: isClientError ? 400 : 500,
-      payload: {
-        error: message.slice(0, 260),
-        code: isClientError ? 'VALIDATION_OR_POLICY_ERROR' : 'INTERNAL_SERVER_ERROR',
-      },
+      status: 400,
+      payload: { error: msg.slice(0, 260), code: 'CI_REQUEST_ERROR' },
     };
   }
+}
+
+interface TenantConfigPatch {
+  terminology?: {
+    customerLabel: string;
+    interactionLabel: string;
+    findingLabel: string;
+    handoffLabel: string;
+  };
+  workflowSettings?: {
+    requireApprovalForCrmPublication: boolean;
+    requireApprovalForResolveIqHandoff: boolean;
+    flagUnknownCategoryForHumanReview: boolean;
+    strictVerifiedIdCorrelation: boolean;
+  };
 }

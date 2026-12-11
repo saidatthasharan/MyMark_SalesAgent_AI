@@ -15,16 +15,23 @@ import {
 export function CiPoliciesPage() {
   const { workspace, busyAction, addPolicy, updatePolicyStatus } = useCi();
   const policies = workspace?.policies || [];
+  const configuredCategories = workspace?.tenantConfig.taxonomyCategories || [
+    'technical_escalation',
+    'billing_dispute',
+    'general_review',
+  ];
 
   const [showAdd, setShowAdd] = useState(false);
-  const [docId, setDocId] = useState('POL-CUSTOM-01');
+  const [docId, setDocId] = useState('POL-ORG-01');
   const [title, setTitle] = useState('');
-  const [category, setCategory] = useState('application_support');
-  const [department, setDepartment] = useState('Application Support');
+  const [category, setCategory] = useState(configuredCategories[0] || 'general_review');
+  const [department, setDepartment] = useState(
+    workspace?.tenantConfig.routingRules[0]?.departmentName || 'Operations Review Queue'
+  );
   const [version, setVersion] = useState('1.0');
-  const [precedenceLevel, setPrecedenceLevel] = useState('department_sop');
-  const [slaHours, setSlaHours] = useState('24');
-  const [clauseHeading, setClauseHeading] = useState('Escalation Rule');
+  const [precedenceLevel, setPrecedenceLevel] = useState('corporate_policy');
+  const [slaHours, setSlaHours] = useState('12');
+  const [clauseHeading, setClauseHeading] = useState('Escalation & Handoff Obligation');
   const [clauseBody, setClauseBody] = useState('');
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -34,6 +41,7 @@ export function CiPoliciesPage() {
       title,
       category,
       department,
+      industryTag: workspace?.tenantConfig.industryDomain,
       version,
       precedenceLevel,
       approvalStatus: 'draft',
@@ -54,7 +62,7 @@ export function CiPoliciesPage() {
       <Panel>
         <SectionHeader
           title="Company Policy & Knowledge Library"
-          description="Only policies with status Approved and valid effective dates are retrieved during post-interaction evaluation. Draft, Expired, and Superseded policies are explicitly skipped."
+          description="Industry-configurable policy rules. Only Approved policies within valid effective dates are applied; Draft, Expired, and Superseded policies are explicitly skipped and peer conflicts are flagged."
           action={
             <Button variant="primary" size="sm" onClick={() => setShowAdd((v) => !v)}>
               <Plus className="w-3.5 h-3.5" />
@@ -86,7 +94,7 @@ export function CiPoliciesPage() {
                   required
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="e.g. Regional Document Verification Express Policy"
+                  placeholder="e.g. Enterprise SLA Escalation & Handoff Standard"
                   className={INPUT_CLASS}
                 />
               </div>
@@ -94,17 +102,20 @@ export function CiPoliciesPage() {
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div>
-                <InputLabel htmlFor="pol-cat">Category</InputLabel>
+                <InputLabel htmlFor="pol-cat">Configured Category</InputLabel>
                 <select
                   id="pol-cat"
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
                   className={INPUT_CLASS}
                 >
-                  <option value="application_support">Application Support</option>
-                  <option value="billing_dispute">Billing Dispute</option>
-                  <option value="new_sales_inquiry">New Sales Inquiry</option>
-                  <option value="privacy_compliance">Privacy &amp; Compliance</option>
+                  {Array.from(
+                    new Set([...configuredCategories, 'privacy_compliance', 'application_support'])
+                  ).map((cat) => (
+                    <option key={cat} value={cat}>
+                      {formatLabel(cat)}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div>
@@ -176,7 +187,7 @@ export function CiPoliciesPage() {
                 rows={3}
                 value={clauseBody}
                 onChange={(e) => setClauseBody(e.target.value)}
-                placeholder="Describe routing obligations, SLA target, or prohibited actions..."
+                placeholder="Describe routing obligations, SLA targets, ResolveIQ handoff conditions, or prohibited actions..."
                 className={INPUT_CLASS}
               />
             </div>
@@ -201,16 +212,22 @@ export function CiPoliciesPage() {
                     <span className="font-mono font-semibold text-slate-900">
                       {doc.docId} v{doc.version}
                     </span>
-                    <StatusText tone={statusTone(doc.approvalStatus)} label={formatLabel(doc.approvalStatus)} />
+                    <StatusText
+                      tone={statusTone(doc.approvalStatus)}
+                      label={formatLabel(doc.approvalStatus)}
+                    />
                     <span className="text-[11px] text-slate-500 font-mono">
                       Precedence: {formatLabel(doc.precedenceLevel)}
                     </span>
+                    {doc.industryTag && (
+                      <span className="text-[11px] text-slate-500">· {doc.industryTag}</span>
+                    )}
                   </div>
                   <p className="text-sm font-semibold text-slate-900">{doc.title}</p>
                   <p className="text-[11px] text-slate-500">
                     Owner: {doc.owner} · Dept: {doc.department} · Category:{' '}
-                    {formatLabel(doc.category)} · Effective:{' '}
-                    {doc.effectiveDate.slice(0, 10)} to {doc.expiryDate.slice(0, 10)}
+                    {formatLabel(doc.category)} · Effective: {doc.effectiveDate.slice(0, 10)} to{' '}
+                    {doc.expiryDate.slice(0, 10)}
                   </p>
                 </div>
 

@@ -1,180 +1,131 @@
 import React from 'react';
-import { Activity, Database } from 'lucide-react';
 import { useCi } from '../../context/CiContext';
+import { ConnectorGroup, ConnectorStatus } from '../../types/ci';
 import {
   Banner,
-  Button,
   formatLabel,
-  formatShortDate,
   Panel,
   SectionHeader,
   StatusText,
 } from '../../components/ui/Primitives';
 
+const GROUP_META: { group: ConnectorGroup; title: string; subtitle: string }[] = [
+  {
+    group: 'mymark_crm',
+    title: 'MyMark CRM Integration Boundary',
+    subtitle: 'Account/contact master lookup by verified ID & approved activity publication.',
+  },
+  {
+    group: 'mymark_resolveiq',
+    title: 'MyMark ResolveIQ Integration Boundary',
+    subtitle: 'Approval-gated issue handoff carrying priority, SLA targets, and verified evidence.',
+  },
+  {
+    group: 'sandbox_crm_erp',
+    title: 'Sandbox CRM & ERP Connectors',
+    subtitle: 'Deterministic sandbox store powering end-to-end verification without live production writes.',
+  },
+  {
+    group: 'external_ai_voice',
+    title: 'External AI Voice Providers',
+    subtitle: 'Inbound completed-call transcript ingestion from third-party calling agents.',
+  },
+  {
+    group: 'webhook_providers',
+    title: 'Webhook Providers',
+    subtitle: 'HMAC-SHA256 verified ingestion gateway with replay-window and deduplication guards.',
+  },
+  {
+    group: 'future_enterprise',
+    title: 'Future Enterprise Integrations',
+    subtitle: 'Planned MyMark ecosystem extensions (explicitly marked Not Connected).',
+  },
+];
+
+function toneForConnectorStatus(status: ConnectorStatus): 'ok' | 'accent' | 'warn' | 'error' | 'neutral' {
+  switch (status) {
+    case 'connected':
+      return 'ok';
+    case 'sandbox':
+      return 'accent';
+    case 'configuration_required':
+      return 'warn';
+    case 'connection_failed':
+      return 'error';
+    case 'not_connected':
+    default:
+      return 'neutral';
+  }
+}
+
 export function CiIntegrationsPage() {
-  const { workspace, busyAction, checkConnectorHealth } = useCi();
+  const { workspace } = useCi();
   const connectors = workspace?.connectors || [];
-  const crmRecords = workspace?.sandboxCrmRecords || [];
-  const erpRecords = workspace?.sandboxErpRecords || [];
-  const syncLogs = workspace?.connectorSyncLogs || [];
 
   return (
     <div className="space-y-6">
       <Banner
         tone="info"
-        title="Sandbox vs Future Enterprise Ecosystem"
-        message="MyMark Sandbox CRM and MyMark Sandbox ERP are operational with clearly labeled sandbox records to prove real correlation and write-back. MyMark ERP, RevOps, ProcureIQ, and SalesOps IQ are explicitly labeled Not Connected until live credentials are provisioned."
+        title="Honest Integration Status & Ownership Boundaries"
+        message="MyMark Conversation Intelligence integrates with MyMark CRM and MyMark ResolveIQ through clean adapter contracts. Until live API endpoints and credentials are provisioned, approved syncs run strictly against Sandbox adapters (SBX-CRM-ACT-* and SBX-RIQ-*) and never report live production sync."
       />
 
-      {/* Connector Registry */}
-      <Panel>
-        <SectionHeader
-          title="Enterprise Connector Registry"
-          description="Provider-independent connector contracts with explicit connection status, scopes, and health verification."
-        />
-        <div className="divide-y divide-slate-100">
-          {connectors.map((conn) => (
-            <div
-              key={conn.connectorId}
-              className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 text-xs"
-            >
-              <div className="space-y-1 max-w-2xl">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-semibold text-slate-900">{conn.name}</span>
-                  <StatusText
-                    tone={
-                      conn.status === 'connected'
-                        ? 'ok'
-                        : conn.status === 'sandbox'
-                          ? 'warn'
-                          : 'neutral'
-                    }
-                    label={
-                      conn.status === 'sandbox'
-                        ? 'Sandbox Operational'
-                        : conn.status === 'connected'
-                          ? 'Connected'
-                          : 'Not Connected'
-                    }
-                  />
-                </div>
-                <p className="text-slate-600">{conn.healthMessage}</p>
-                <p className="text-[11px] text-slate-500 font-mono">
-                  Scopes: {conn.scopes.join(', ')}
-                  {conn.availableRecordCount > 0 ? ` · Records: ${conn.availableRecordCount}` : ''}
-                </p>
-              </div>
-              <Button
-                variant="secondary"
-                size="sm"
-                loading={busyAction === `health_${conn.connectorId}`}
-                onClick={() => void checkConnectorHealth(conn.connectorId)}
-              >
-                <Activity className="w-3.5 h-3.5" />
-                Run Health Check
-              </Button>
-            </div>
-          ))}
-        </div>
-      </Panel>
+      <div className="space-y-5">
+        {GROUP_META.map((grp) => {
+          const items = connectors.filter((c) => c.group === grp.group);
+          if (items.length === 0) return null;
+          return (
+            <Panel key={grp.group}>
+              <SectionHeader title={grp.title} description={grp.subtitle} />
+              <div className="divide-y divide-slate-100">
+                {items.map((conn) => (
+                  <div key={conn.connectorId} className="p-5 space-y-3 text-xs">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-semibold text-slate-900">{conn.name}</p>
+                        <p className="text-[11px] text-slate-500 mt-0.5">{conn.environmentLabel}</p>
+                      </div>
+                      <StatusText
+                        tone={toneForConnectorStatus(conn.status)}
+                        label={formatLabel(conn.status)}
+                      />
+                    </div>
 
-      {/* Live Sandbox CRM & ERP Record Explorer */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <Panel>
-          <SectionHeader
-            title="MyMark Sandbox CRM Records"
-            description="Verified customer profiles and confirmed SBX-CASE-* tickets written back by MyMark."
-          />
-          <div className="divide-y divide-slate-100 text-xs">
-            {crmRecords.map((rec) => (
-              <div key={rec.recordId} className="p-4 space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-slate-900 flex items-center gap-1.5">
-                    <Database className="w-3.5 h-3.5 text-blue-700" />
-                    {rec.customerName} ({rec.customerId})
-                  </span>
-                  <span className="font-mono text-[11px] text-slate-500">{rec.region}</span>
-                </div>
-                <p className="font-mono text-[11px] text-slate-500">
-                  Phone: {rec.verifiedPhone} · Email: {rec.verifiedEmail}
-                </p>
-                <p className="text-slate-600">
-                  Status: {rec.accountStatus} · Open Cases:{' '}
-                  <strong>{rec.existingCases.length}</strong>
-                </p>
-                {rec.existingCases.map((c) => (
-                  <div
-                    key={c.caseId}
-                    className="rounded border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-emerald-950 font-mono text-[11px]"
-                  >
-                    {c.caseId} [{c.department}] — {c.title}
+                    <p className="text-slate-600 leading-relaxed">{conn.notes}</p>
+
+                    {conn.endpointSummary && (
+                      <p className="text-[11px] font-mono text-slate-500">
+                        Endpoint / Requirement: {conn.endpointSummary}
+                      </p>
+                    )}
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+                      <div className="space-y-1">
+                        <p className="font-semibold text-slate-800">Capabilities</p>
+                        <ul className="space-y-1 text-slate-600">
+                          {conn.capabilities.map((cap, idx) => (
+                            <li key={idx}>• {cap}</li>
+                          ))}
+                        </ul>
+                      </div>
+                      {conn.supportedContracts && conn.supportedContracts.length > 0 && (
+                        <div className="space-y-1">
+                          <p className="font-semibold text-slate-800">Adapter / API Contract</p>
+                          <ul className="space-y-1 font-mono text-[11px] text-slate-600">
+                            {conn.supportedContracts.map((ct, idx) => (
+                              <li key={idx}>• {ct}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
-            ))}
-          </div>
-        </Panel>
-
-        <Panel>
-          <SectionHeader
-            title="MyMark Sandbox ERP Records"
-            description="Authoritative application and order states used for SLA breach and contradiction verification."
-          />
-          <div className="divide-y divide-slate-100 text-xs">
-            {erpRecords.map((erp) => (
-              <div key={erp.recordId} className="p-4 space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold font-mono text-slate-900">
-                    {erp.applicationId} ({erp.customerId})
-                  </span>
-                  <StatusText
-                    tone={erp.slaBreached ? 'error' : 'ok'}
-                    label={erp.slaBreached ? 'SLA Breached' : 'Within SLA'}
-                  />
-                </div>
-                <p className="text-slate-800 font-medium">{erp.productName}</p>
-                <p className="text-slate-600">
-                  Status: <strong>{erp.operationalStatus}</strong> · Elapsed:{' '}
-                  {erp.elapsedHoursSinceUpdate}h / {erp.slaTargetHours}h SLA
-                </p>
-                <p className="text-[11px] text-slate-500">{erp.notes}</p>
-              </div>
-            ))}
-          </div>
-        </Panel>
+            </Panel>
+          );
+        })}
       </div>
-
-      {/* Sync Logs */}
-      <Panel>
-        <SectionHeader
-          title="Connector Sync & Lookup Log"
-          description="Recent health checks, verified context lookups, and confirmed Sandbox CRM write-backs."
-        />
-        <div className="divide-y divide-slate-100 text-xs">
-          {syncLogs.length === 0 ? (
-            <p className="p-5 text-slate-500">No connector sync events yet.</p>
-          ) : (
-            syncLogs.slice(0, 12).map((log) => (
-              <div
-                key={log.logId}
-                className="px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-              >
-                <div>
-                  <span className="font-semibold text-slate-900">{log.connectorName}</span>
-                  <span className="text-slate-400"> · </span>
-                  <span className="font-mono text-[11px] text-slate-600">
-                    {formatLabel(log.operation)}
-                  </span>
-                  <p className="text-slate-600 mt-0.5">{log.detail}</p>
-                </div>
-                <span className="font-mono text-[11px] text-slate-400 shrink-0">
-                  {formatShortDate(log.timestamp)}
-                </span>
-              </div>
-            ))
-          )}
-        </div>
-      </Panel>
     </div>
   );
 }

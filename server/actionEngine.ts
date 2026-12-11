@@ -1,331 +1,421 @@
+// ============================================================================
+// MyMark Conversation Intelligence — Governed Action Execution Engine
+// Enforces 4-tier governance, RBAC approval via server/security.ts, hard-blocking
+// on Tier 4 Restricted actions, 2-step approve -> execute + optional 1-click UI
+// approve-and-execute, idempotency, and clean handoff boundaries into
+// MyMark CRM (Sandbox) and MyMark ResolveIQ (Sandbox).
+// ============================================================================
+
 import crypto from 'crypto';
 import {
-  ActionExecutionRecord,
-  ActionTier,
   AllowedActionType,
+  AuthenticatedPrincipal,
+  ExternalHandoffRecord,
   ProposedAction,
-  TenantRole,
+  UrgencyLevel,
 } from '../src/types/ci';
+import { myMarkCrmAdapter } from './connectors/crmAdapter';
+import { myMarkResolveIqAdapter } from './connectors/resolveIqAdapter';
 import { sandboxCrmErpConnector } from './connectors/sandboxCrmErp';
-import { computeIdempotencyKey, hasTenantPermission } from './security';
+import { hasTenantPermission } from './security';
 
-/**
- * Authoritative 4-tier server-side Action Allowlist & Governance Policy.
- * Restricted actions are HARD-BLOCKED from autonomous or automated execution.
- */
-export const ACTION_TIER_REGISTRY: Record<AllowedActionType, ActionTier> = {
-  // Tier 1 — Read-Only Actions
-  fetch_crm_context: 'read_only',
-  fetch_erp_context: 'read_only',
-  retrieve_policy: 'read_only',
+const RESTRICTED_ACTION_TYPES = new Set<string>([
+  'issue_financial_commitment',
+  'approve_credit_or_refund',
+  'issue_refund',
+  'approve_loan',
+]);
 
-  // Tier 2 — Low-Risk Internal Actions
-  create_draft_task: 'low_risk',
-  prepare_support_case: 'low_risk',
-  add_interaction_note: 'low_risk',
-  assign_review_queue: 'low_risk',
-
-  // Tier 3 — Approval-Required Actions
-  create_sandbox_crm_case: 'approval_required',
-  update_crm_record: 'approval_required',
-  send_external_communication: 'approval_required',
-  escalate_sensitive_case: 'approval_required',
-
-  // Tier 4 — Restricted / Prohibited Actions (NEVER executed autonomously)
-  approve_loan: 'restricted',
-  reject_loan: 'restricted',
-  make_credit_decision: 'restricted',
-  promise_financial_terms: 'restricted',
-  alter_pricing: 'restricted',
-  execute_payment: 'restricted',
-  issue_refund: 'restricted',
-  binding_legal_determination: 'restricted',
-};
-
-export function getActionTier(actionType: AllowedActionType): ActionTier {
-  return ACTION_TIER_REGISTRY[actionType] || 'restricted';
-}
-
-export function isRestrictedAction(actionType: AllowedActionType): boolean {
-  return getActionTier(actionType) === 'restricted';
-}
-
-export function createProposedAction(params: {
-  tenantId: string;
-  interactionId: string;
-  decisionId: string;
-  actionType: AllowedActionType;
-  title: string;
-  description: string;
-  targetSystem: string;
-  responsibleDepartment: string;
-  suggestedQueue: string;
-  priority: 'low' | 'medium' | 'high' | 'urgent';
-  slaTargetHours: number;
-  payload: Record<string, unknown>;
-  evidenceIds: string[];
-  policyRefs: { docId: string; version: string; clauseId: string }[];
-  dependencies: string[];
-  expectedCompletionCondition: string;
-}): ProposedAction {
-  const tier = getActionTier(params.actionType);
-  const now = new Date().toISOString();
-  const idempotencyKey = computeIdempotencyKey([
-    params.tenantId,
-    params.interactionId,
-    params.actionType,
-    params.targetSystem,
-  ]);
-  const actionId = `act_${crypto
-    .createHash('sha1')
-    .update(idempotencyKey)
-    .digest('hex')
-    .slice(0, 10)}`;
-
-  const approvalState: ProposedAction['approvalState'] =
-    tier === 'restricted'
-      ? 'blocked_restricted'
-      : tier === 'approval_required'
-        ? 'pending_approval'
-        : 'not_required';
-
-  return {
-    actionId,
-    interactionId: params.interactionId,
-    decisionId: params.decisionId,
-    tenantId: params.tenantId,
-    actionType: params.actionType,
-    actionTier: tier,
-    title: params.title,
-    description: params.description,
-    targetSystem: params.targetSystem,
-    responsibleDepartment: params.responsibleDepartment,
-    suggestedQueue: params.suggestedQueue,
-    priority: params.priority,
-    slaTargetHours: params.slaTargetHours,
-    payload: params.payload,
-    evidenceIds: params.evidenceIds,
-    policyRefs: params.policyRefs,
-    dependencies: params.dependencies,
-    expectedCompletionCondition: params.expectedCompletionCondition,
-    approvalState,
-    executionStatus: 'not_started',
-    idempotencyKey,
-    createdAt: now,
-    updatedAt: now,
+export interface ActionExecutionOutcome {
+  ok: boolean;
+  httpStatus: number;
+  message: string;
+  action: ProposedAction;
+  handoffRecord?: ExternalHandoffRecord;
+  executionRecord?: {
+    externalRecordId?: string;
+    status: 'completed';
+    duplicatePrevented: boolean;
+    summary: string;
   };
+  idempotentReplay?: boolean;
 }
 
-export function approveProposedAction(
-  action: ProposedAction,
-  actorEmail: string,
-  actorRole: TenantRole
-): ProposedAction {
-  if (!hasTenantPermission(actorRole, 'approve_actions')) {
-    throw new Error(`Role "${actorRole}" is not permitted to approve actions.`);
-  }
-  if (action.actionTier === 'restricted' || isRestrictedAction(action.actionType)) {
-    throw new Error(
-      `Action "${action.actionType}" is Tier 4 RESTRICTED and cannot be approved for automated execution.`
-    );
-  }
-  if (action.approvalState === 'rejected') {
-    throw new Error('Cannot approve an action that has already been rejected.');
-  }
-  const now = new Date().toISOString();
-  return {
-    ...action,
-    approvalState: 'approved',
-    approvedBy: actorEmail,
-    approvedAt: now,
-    updatedAt: now,
-  };
-}
+export function approveProposedAction(params: {
+  action: ProposedAction;
+  principal: AuthenticatedPrincipal;
+}): ActionExecutionOutcome {
+  const { action, principal } = params;
 
-export function rejectProposedAction(
-  action: ProposedAction,
-  actorEmail: string,
-  actorRole: TenantRole,
-  reason: string
-): ProposedAction {
-  if (!hasTenantPermission(actorRole, 'approve_actions')) {
-    throw new Error(`Role "${actorRole}" is not permitted to reject actions.`);
-  }
-  if (action.executionStatus === 'completed') {
-    throw new Error('Cannot reject an action that has already completed execution.');
-  }
-  const now = new Date().toISOString();
-  return {
-    ...action,
-    approvalState: 'rejected',
-    approvedBy: actorEmail,
-    rejectionReason: reason.trim() || 'Rejected during human governance review.',
-    updatedAt: now,
-  };
-}
-
-/**
- * Executes a permitted action under strict server-side tier, approval, RBAC, and idempotency checks.
- * Never marks an action as completed unless target system / sandbox confirms persistence.
- */
-export function executeProposedAction(
-  action: ProposedAction,
-  actorEmail: string,
-  actorRole: TenantRole
-): {
-  updatedAction: ProposedAction;
-  executionRecord: ActionExecutionRecord;
-} {
-  const now = new Date().toISOString();
-  const executionId = `exec_${crypto.randomBytes(5).toString('hex')}`;
-
-  // 1. Hard-block ALL Restricted actions regardless of caller role or state
-  if (action.actionTier === 'restricted' || isRestrictedAction(action.actionType)) {
-    const blockedRecord: ActionExecutionRecord = {
-      executionId,
-      actionId: action.actionId,
-      interactionId: action.interactionId,
-      tenantId: action.tenantId,
-      idempotencyKey: action.idempotencyKey,
-      actionType: action.actionType,
-      targetSystem: action.targetSystem,
-      actorEmail,
-      status: 'blocked',
-      externalResponseSummary: `HARD-BLOCKED: Action "${action.actionType}" is Tier 4 Restricted (prohibited from automated execution).`,
-      failureReason: 'RESTRICTED_ACTION_PROHIBITED',
-      duplicatePrevented: false,
-      executedAt: now,
-    };
-    return {
-      updatedAction: {
-        ...action,
-        approvalState: 'blocked_restricted',
-        executionStatus: 'failed',
-        updatedAt: now,
-      },
-      executionRecord: blockedRecord,
-    };
-  }
-
-  // 2. Enforce RBAC
-  if (!hasTenantPermission(actorRole, 'execute_sandbox_actions')) {
-    throw new Error(`Role "${actorRole}" does not have permission to execute actions.`);
-  }
-
-  // 3. Enforce Approval Gate for Tier 3 actions
-  if (action.actionTier === 'approval_required' && action.approvalState !== 'approved') {
-    throw new Error(
-      `Action "${action.title}" requires explicit human approval before execution (current state: ${action.approvalState}).`
-    );
-  }
-
-  // 4. Prevent duplicate execution cleanly if already completed
-  if (action.executionStatus === 'completed' && action.externalRecordId) {
-    const dupRecord: ActionExecutionRecord = {
-      executionId,
-      actionId: action.actionId,
-      interactionId: action.interactionId,
-      tenantId: action.tenantId,
-      idempotencyKey: action.idempotencyKey,
-      actionType: action.actionType,
-      targetSystem: action.targetSystem,
-      actorEmail,
-      status: 'completed',
-      externalRecordId: action.externalRecordId,
-      externalResponseSummary: `Duplicate execution prevented via idempotency key; existing confirmed record ${action.externalRecordId} retained.`,
-      duplicatePrevented: true,
-      executedAt: now,
-    };
-    return {
-      updatedAction: action,
-      executionRecord: dupRecord,
-    };
-  }
-
-  // 5. Execute Sandbox CRM write-back or internal low-risk queue record
   if (
-    action.actionType === 'create_sandbox_crm_case' ||
-    action.actionType === 'prepare_support_case'
+    action.tier === 'restricted' ||
+    action.status === 'blocked_restricted' ||
+    RESTRICTED_ACTION_TYPES.has(action.actionType)
   ) {
-    const customerId = String(action.payload.customerId || 'UNKNOWN_CUSTOMER');
-    const applicationId = action.payload.applicationId
-      ? String(action.payload.applicationId)
-      : undefined;
+    action.status = 'blocked_restricted';
+    action.approvalState = 'blocked';
+    action.handoffStatus = 'blocked';
+    return {
+      ok: false,
+      httpStatus: 403,
+      message:
+        action.blockedReason ||
+        'Restricted Tier 4 action cannot be approved or executed through automated workflows.',
+      action,
+    };
+  }
 
-    const response = sandboxCrmErpConnector.createSandboxCase({
+  if (action.status === 'rejected') {
+    return {
+      ok: false,
+      httpStatus: 409,
+      message: 'This action was previously rejected and cannot be approved.',
+      action,
+    };
+  }
+
+  if (action.tier === 'approval_required' && !hasTenantPermission(principal.role, 'approve_actions')) {
+    return {
+      ok: false,
+      httpStatus: 403,
+      message: `Role "${principal.role}" does not have permission "approve_actions" for Tier 3 actions.`,
+      action,
+    };
+  }
+
+  const now = new Date().toISOString();
+  action.approvedBy = principal.email;
+  action.approvedAt = now;
+  action.approvalState = 'approved';
+  if (action.status === 'proposed') {
+    action.status = 'approved';
+  }
+
+  return {
+    ok: true,
+    httpStatus: 200,
+    message: `Action ${action.actionId} approved by ${principal.email}. Ready for governed execution.`,
+    action,
+  };
+}
+
+export function executeProposedAction(params: {
+  action: ProposedAction;
+  principal: AuthenticatedPrincipal;
+  requestedActionTypeOverride?: string;
+}): ActionExecutionOutcome {
+  const { action, principal, requestedActionTypeOverride } = params;
+
+  // Hard-block any Restricted Tier 4 action type (including runtime override probes)
+  if (
+    action.tier === 'restricted' ||
+    action.status === 'blocked_restricted' ||
+    RESTRICTED_ACTION_TYPES.has(action.actionType) ||
+    (requestedActionTypeOverride && RESTRICTED_ACTION_TYPES.has(requestedActionTypeOverride))
+  ) {
+    return {
+      ok: false,
+      httpStatus: 403,
+      message:
+        action.blockedReason ||
+        `Tier 4 Restricted action (${requestedActionTypeOverride || action.actionType}) is hard-blocked and cannot be executed.`,
+      action,
+    };
+  }
+
+  if (action.status === 'rejected') {
+    return {
+      ok: false,
+      httpStatus: 409,
+      message: 'Rejected actions cannot be executed.',
+      action,
+    };
+  }
+
+  // Idempotent re-execution returns original external reference cleanly
+  if (action.status === 'executed') {
+    return {
+      ok: true,
+      httpStatus: 200,
+      message: `Idempotent replay: action ${action.actionId} already executed (${action.externalReferenceId || 'internal'}).`,
+      action,
+      idempotentReplay: true,
+      executionRecord: {
+        externalRecordId: action.externalReferenceId,
+        status: 'completed',
+        duplicatePrevented: true,
+        summary: action.executionSummary || 'Duplicate execution prevented.',
+      },
+    };
+  }
+
+  // Tier 3 actions MUST be explicitly approved before execution
+  if (action.requiresApproval && action.approvalState !== 'approved' && action.status !== 'approved') {
+    return {
+      ok: false,
+      httpStatus: 400,
+      message: `Tier 3 action ${action.actionId} requires explicit human approval before execution.`,
+      action,
+    };
+  }
+
+  const now = new Date().toISOString();
+
+  // Execute MyMark CRM Activity Publication (Sandbox)
+  if (action.actionType === 'publish_crm_activity') {
+    const payload = action.payloadPreview;
+    const pub = myMarkCrmAdapter.publishApprovedActivity({
       tenantId: action.tenantId,
       interactionId: action.interactionId,
       idempotencyKey: action.idempotencyKey,
-      customerId,
-      applicationId,
-      title: action.title,
-      description: action.description,
-      department: action.responsibleDepartment,
-      queue: action.suggestedQueue,
-      priority: action.priority,
-      slaHours: action.slaTargetHours,
-      policyRefs: action.policyRefs.map((p) => `${p.docId} v${p.version} §${p.clauseId}`),
+      customerId: typeof payload.customerId === 'string' ? payload.customerId : undefined,
+      accountId: typeof payload.accountId === 'string' ? payload.accountId : undefined,
+      activityType:
+        payload.activityType === 'commercial_signal' ||
+        payload.activityType === 'risk_signal' ||
+        payload.activityType === 'follow_up_activity'
+          ? payload.activityType
+          : 'interaction_summary',
+      subject: typeof payload.subject === 'string' ? payload.subject : action.title,
+      body: action.description,
+      approvedBy: action.approvedBy || principal.email,
       evidenceIds: action.evidenceIds,
+      policyDocIds: action.policyDocIds,
     });
 
-    const record: ActionExecutionRecord = {
-      executionId,
-      actionId: action.actionId,
-      interactionId: action.interactionId,
+    action.status = 'executed';
+    action.handoffStatus = pub.isSandbox ? 'sandbox_delivered' : 'live_delivered';
+    action.executedAt = pub.publishedAt;
+    action.externalReferenceId = pub.externalReferenceId;
+    action.executionSummary = pub.summary;
+
+    const handoffRecord: ExternalHandoffRecord = {
+      handoffId: `hnd_${crypto.randomBytes(5).toString('hex')}`,
       tenantId: action.tenantId,
-      idempotencyKey: action.idempotencyKey,
-      actionType: action.actionType,
-      targetSystem: response.targetSystem,
-      actorEmail,
-      status: 'completed',
-      externalRecordId: response.externalRecordId,
-      externalResponseSummary: response.summary,
-      duplicatePrevented: response.duplicatePrevented,
-      executedAt: now,
+      interactionId: action.interactionId,
+      actionId: action.actionId,
+      destinationSystem: 'MyMark CRM (Sandbox)',
+      handoffType: 'crm_activity',
+      externalReferenceId: pub.externalReferenceId,
+      status: 'sandbox_delivered',
+      evidenceIds: [...action.evidenceIds],
+      payload: { ...action.payloadPreview, approvedBy: action.approvedBy || principal.email },
+      createdAt: pub.publishedAt,
+      updatedAt: pub.publishedAt,
+      isSandbox: pub.isSandbox,
     };
 
     return {
-      updatedAction: {
-        ...action,
-        executionStatus: 'completed',
-        externalRecordId: response.externalRecordId,
-        updatedAt: now,
+      ok: true,
+      httpStatus: 200,
+      message: pub.summary,
+      action,
+      handoffRecord,
+      idempotentReplay: pub.idempotentReplay,
+      executionRecord: {
+        externalRecordId: pub.externalReferenceId,
+        status: 'completed',
+        duplicatePrevented: pub.idempotentReplay,
+        summary: pub.summary,
       },
-      executionRecord: record,
     };
   }
 
-  // Low-risk internal workflow actions (draft task, note, queue assignment)
-  const internalRef = `INT-TASK-${crypto
-    .createHash('sha1')
-    .update(action.idempotencyKey)
-    .digest('hex')
-    .slice(0, 6)
-    .toUpperCase()}`;
+  // Execute MyMark ResolveIQ Issue Handoff (Sandbox)
+  if (action.actionType === 'handoff_resolveiq_issue') {
+    const payload = action.payloadPreview;
+    const priority = (
+      ['low', 'medium', 'high', 'urgent'].includes(String(payload.priority))
+        ? payload.priority
+        : 'high'
+    ) as UrgencyLevel;
+    const slaHours =
+      typeof payload.slaTargetHours === 'number' ? payload.slaTargetHours : undefined;
 
-  const record: ActionExecutionRecord = {
-    executionId,
-    actionId: action.actionId,
-    interactionId: action.interactionId,
-    tenantId: action.tenantId,
-    idempotencyKey: action.idempotencyKey,
-    actionType: action.actionType,
-    targetSystem: action.targetSystem,
-    actorEmail,
-    status: 'completed',
-    externalRecordId: internalRef,
-    externalResponseSummary: `Confirmed internal workflow record ${internalRef} logged in ${action.targetSystem}.`,
-    duplicatePrevented: false,
-    executedAt: now,
-  };
+    const stub = myMarkResolveIqAdapter.createIssue({
+      tenantId: action.tenantId,
+      interactionId: action.interactionId,
+      idempotencyKey: action.idempotencyKey,
+      customerId: typeof payload.customerId === 'string' ? payload.customerId : undefined,
+      title: action.title,
+      summary: action.description,
+      category: typeof payload.category === 'string' ? payload.category : 'general_review',
+      assignedQueue:
+        typeof payload.assignedQueue === 'string'
+          ? payload.assignedQueue
+          : 'Operations Escalation Queue',
+      priority,
+      slaTargetHours: slaHours,
+      evidenceIds: action.evidenceIds,
+      policyDocIds: action.policyDocIds,
+      approvedBy: action.approvedBy || principal.email,
+    });
+
+    action.status = 'executed';
+    action.handoffStatus = stub.isSandbox ? 'sandbox_delivered' : 'live_delivered';
+    action.executedAt = stub.createdAt;
+    action.externalReferenceId = stub.externalReferenceId;
+    action.executionSummary = stub.summary;
+
+    const handoffRecord: ExternalHandoffRecord = {
+      handoffId: `hnd_${crypto.randomBytes(5).toString('hex')}`,
+      tenantId: action.tenantId,
+      interactionId: action.interactionId,
+      actionId: action.actionId,
+      destinationSystem: 'MyMark ResolveIQ (Sandbox)',
+      handoffType: 'resolveiq_issue',
+      externalReferenceId: stub.externalReferenceId,
+      status: 'sandbox_delivered',
+      priority: stub.priority,
+      slaTargetHours: stub.slaTargetHours,
+      evidenceIds: [...action.evidenceIds],
+      payload: { ...action.payloadPreview, approvedBy: action.approvedBy || principal.email },
+      createdAt: stub.createdAt,
+      updatedAt: stub.updatedAt,
+      isSandbox: stub.isSandbox,
+    };
+
+    return {
+      ok: true,
+      httpStatus: 200,
+      message: stub.summary,
+      action,
+      handoffRecord,
+      idempotentReplay: stub.idempotentReplay,
+      executionRecord: {
+        externalRecordId: stub.externalReferenceId,
+        status: 'completed',
+        duplicatePrevented: stub.idempotentReplay,
+        summary: stub.summary,
+      },
+    };
+  }
+
+  // Execute Sandbox CRM Case (preserved for regression parity)
+  if (action.actionType === 'create_sandbox_crm_case') {
+    const payload = action.payloadPreview;
+    const exec = sandboxCrmErpConnector.createSandboxCase({
+      idempotencyKey: action.idempotencyKey,
+      customerId: typeof payload.customerId === 'string' ? payload.customerId : undefined,
+      subject: typeof payload.subject === 'string' ? payload.subject : action.title,
+      summary: action.description,
+      assignedDepartment:
+        typeof payload.assignedDepartment === 'string'
+          ? payload.assignedDepartment
+          : 'Application Support',
+      priority:
+        payload.priority === 'urgent' ||
+        payload.priority === 'high' ||
+        payload.priority === 'low'
+          ? payload.priority
+          : 'medium',
+      evidenceIds: action.evidenceIds,
+      policyDocIds: action.policyDocIds,
+    });
+
+    action.status = 'executed';
+    action.handoffStatus = 'sandbox_delivered';
+    action.executedAt = exec.executedAt;
+    action.externalReferenceId = exec.externalReferenceId;
+    action.executionSummary = exec.summary;
+
+    return {
+      ok: true,
+      httpStatus: 200,
+      message: exec.summary,
+      action,
+      idempotentReplay: exec.idempotentReplay,
+      executionRecord: {
+        externalRecordId: exec.externalReferenceId,
+        status: 'completed',
+        duplicatePrevented: exec.idempotentReplay,
+        summary: exec.summary,
+      },
+    };
+  }
+
+  // Execute Internal Tier 1 / Tier 2 actions
+  const internalRef = `INT-ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+  action.status = 'executed';
+  action.handoffStatus = 'not_sent';
+  action.executedAt = now;
+  action.externalReferenceId = internalRef;
+  action.executionSummary = `Internal action ${internalRef} executed in MyMark Conversation Intelligence (${action.targetSystem}).`;
 
   return {
-    updatedAction: {
-      ...action,
-      executionStatus: 'completed',
+    ok: true,
+    httpStatus: 200,
+    message: action.executionSummary,
+    action,
+    idempotentReplay: false,
+    executionRecord: {
       externalRecordId: internalRef,
-      updatedAt: now,
+      status: 'completed',
+      duplicatePrevented: false,
+      summary: action.executionSummary,
     },
-    executionRecord: record,
+  };
+}
+
+export function approveAndExecuteAction(params: {
+  action: ProposedAction;
+  principal: AuthenticatedPrincipal;
+}): ActionExecutionOutcome {
+  const approved = approveProposedAction(params);
+  if (!approved.ok) return approved;
+  return executeProposedAction(params);
+}
+
+export function rejectProposedAction(params: {
+  action: ProposedAction;
+  principal: AuthenticatedPrincipal;
+  reason?: string;
+}): ActionExecutionOutcome {
+  const { action, principal, reason } = params;
+
+  if (
+    action.tier === 'restricted' ||
+    action.status === 'blocked_restricted' ||
+    RESTRICTED_ACTION_TYPES.has(action.actionType as AllowedActionType)
+  ) {
+    return {
+      ok: false,
+      httpStatus: 403,
+      message: 'Restricted Tier 4 actions are already hard-blocked.',
+      action,
+    };
+  }
+
+  if (action.status === 'executed') {
+    return {
+      ok: false,
+      httpStatus: 409,
+      message: 'Executed actions cannot be rejected retroactively.',
+      action,
+    };
+  }
+
+  if (!hasTenantPermission(principal.role, 'approve_actions')) {
+    return {
+      ok: false,
+      httpStatus: 403,
+      message: `Role "${principal.role}" cannot reject governed actions.`,
+      action,
+    };
+  }
+
+  action.status = 'rejected';
+  action.approvalState = 'rejected';
+  action.handoffStatus = 'rejected';
+  action.rejectedBy = principal.email;
+  action.rejectedAt = new Date().toISOString();
+  action.rejectionReason =
+    String(reason || '').trim().slice(0, 300) || 'Rejected by human reviewer.';
+
+  return {
+    ok: true,
+    httpStatus: 200,
+    message: `Action ${action.actionId} rejected by ${principal.email}.`,
+    action,
   };
 }

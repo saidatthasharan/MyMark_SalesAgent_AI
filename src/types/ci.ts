@@ -1,23 +1,19 @@
-import { CommunicationStyle, LanguageCode, ScriptType } from './domain';
-
-export type CiModuleId =
-  | 'overview'
-  | 'inbox'
-  | 'intelligence'
-  | 'actions'
-  | 'pulse'
-  | 'policies'
-  | 'integrations'
-  | 'evaluation'
-  | 'settings';
+// ============================================================================
+// MyMark Conversation Intelligence — Enterprise Domain Types
+// Preserves full compatibility with existing auth, security, MMI v2, and
+// regression tests while supporting domain-agnostic industry config,
+// 15 analysis dimensions, 5 evidence classifications, and CRM / ResolveIQ adapters.
+// ============================================================================
 
 export type TenantRole =
   | 'tenant_admin'
   | 'ops_manager'
+  | 'approver'
   | 'analyst'
   | 'reviewer'
-  | 'approver'
   | 'auditor';
+
+export type CiRole = TenantRole;
 
 export type TenantPermission =
   | 'ingest_interaction'
@@ -30,66 +26,6 @@ export type TenantPermission =
   | 'view_audit'
   | 'manage_tenant';
 
-export type ProcessingStatus =
-  | 'received'
-  | 'queued'
-  | 'transcribing'
-  | 'analysing'
-  | 'awaiting_review'
-  | 'analysed'
-  | 'action_pending'
-  | 'action_completed'
-  | 'failed'
-  | 'requires_retry';
-
-export type InteractionChannel =
-  | 'ai_voice_call'
-  | 'human_voice_call'
-  | 'contact_centre'
-  | 'whatsapp_approved'
-  | 'crm_history'
-  | 'manual_entry';
-
-export type SpeakerRole = 'customer' | 'representative' | 'ai_caller' | 'system';
-
-export type EvidenceSourceType =
-  | 'transcript_segment'
-  | 'crm_record'
-  | 'erp_record'
-  | 'policy_clause';
-
-export type FactClassification =
-  | 'verified_source_fact'
-  | 'customer_stated'
-  | 'crm_erp_recorded'
-  | 'policy_requirement'
-  | 'ai_interpretation'
-  | 'recommendation'
-  | 'executed_action';
-
-export type PolicyApprovalStatus = 'draft' | 'approved' | 'superseded' | 'expired';
-
-export type PolicyPrecedenceLevel =
-  | 'regulatory'
-  | 'corporate_policy'
-  | 'business_unit'
-  | 'product_rule'
-  | 'department_sop'
-  | 'local_workflow';
-
-export type ConnectorStatus = 'connected' | 'sandbox' | 'not_connected';
-
-export type ActionTier = 'read_only' | 'low_risk' | 'approval_required' | 'restricted';
-
-export type ActionApprovalState =
-  | 'not_required'
-  | 'pending_approval'
-  | 'approved'
-  | 'rejected'
-  | 'blocked_restricted';
-
-export type ActionExecutionStatus = 'not_started' | 'pending' | 'completed' | 'failed' | 'retrying';
-
 export interface TenantMember {
   uid: string;
   tenantId: string;
@@ -100,559 +36,787 @@ export interface TenantMember {
   createdAt: string;
 }
 
-export interface DepartmentDefinition {
-  id: string;
-  name: string;
-  queueName: string;
-  defaultSlaHours: number;
-  ownedCategories: string[];
-}
-
-export interface RoutingRule {
-  id: string;
-  name: string;
-  domain: string;
-  matchCategories: string[];
-  matchKeywords: string[];
-  requiresExistingRecord?: boolean;
-  targetDepartmentId: string;
-  priority: 'low' | 'medium' | 'high' | 'urgent';
-  slaHours: number;
-  defaultActionType: AllowedActionType;
-}
-
-export interface TenantConfig {
+export interface AuthenticatedPrincipal {
+  uid: string;
+  email: string;
+  displayName: string;
   tenantId: string;
-  tenantName: string;
-  industryDomain: string;
-  reportingLanguage: LanguageCode;
-  minCohortSize: number;
-  retentionDays: number;
-  consentNoticeRequired: boolean;
-  redactPiiBeforeLlm: boolean;
-  policyPrecedenceOrder: PolicyPrecedenceLevel[];
-  departments: DepartmentDefinition[];
-  routingRules: RoutingRule[];
-  taxonomyCategories: string[];
-  updatedAt: string;
+  role: TenantRole;
+  authMode: 'firebase_jwt' | 'firebase_id_token' | 'sandbox_preview';
+}
+
+export type IndustryPresetId =
+  | 'enterprise_saas'
+  | 'healthcare'
+  | 'manufacturing'
+  | 'banking_financial_services'
+  | 'retail_ecommerce'
+  | 'logistics'
+  | 'telecommunications'
+  | 'professional_services';
+
+export type InteractionChannel =
+  | 'ai_voice_call'
+  | 'human_voice_call'
+  | 'contact_centre'
+  | 'meeting_transcript'
+  | 'customer_email'
+  | 'chat_conversation'
+  | 'manual_entry';
+
+export type InteractionSourceType =
+  | 'third_party_ai_calling_agent'
+  | 'human_telecaller'
+  | 'contact_centre_executive'
+  | 'support_representative'
+  | 'sales_representative'
+  | 'meeting_recorder'
+  | 'email_gateway'
+  | 'chat_platform'
+  | 'external_webhook'
+  | 'manual_transcript_upload';
+
+export type InteractionProcessingStatus =
+  | 'ingested'
+  | 'processing'
+  | 'analysed'
+  | 'needs_review'
+  | 'awaiting_review'
+  | 'failed';
+
+export type CorrelationStatus =
+  | 'matched_verified_id'
+  | 'ambiguous_multiple_matches'
+  | 'unmatched_external_id'
+  | 'pending_correlation';
+
+export type LegacyMatchStatus = 'matched_verified' | 'ambiguous_needs_review' | 'unmatched';
+
+export type SupportedCiLanguage = 'en' | 'hi' | 'te' | 'ta' | 'kn' | 'ml';
+
+export type CiCommunicationStyle =
+  | 'english'
+  | 'native_script'
+  | 'hinglish'
+  | 'tenglish'
+  | 'tanglish'
+  | 'kanglish'
+  | 'manglish';
+
+export type SpeakerRole = 'customer' | 'agent' | 'system';
+
+export type FactClassification =
+  | 'customer_stated'
+  | 'agent_stated'
+  | 'verified_external_system'
+  | 'ai_inferred'
+  | 'human_review_required'
+  | 'crm_verified'
+  | 'erp_verified'
+  | 'policy_rule'
+  | 'inferred_needs_confirmation';
+
+export type SentimentLabel = 'positive' | 'neutral' | 'mixed' | 'negative';
+export type UrgencyLevel = 'low' | 'medium' | 'high' | 'urgent';
+
+export interface InteractionLanguageSummary {
+  primaryLanguage: SupportedCiLanguage;
+  languagesDetected: SupportedCiLanguage[];
+  codeMixedStyles: CiCommunicationStyle[];
+  languageSwitchCount: number;
+  switchPoints: {
+    segmentId: string;
+    from: SupportedCiLanguage;
+    to: SupportedCiLanguage;
+    timestampMs: number;
+  }[];
+  reportingLanguage: SupportedCiLanguage;
 }
 
 export interface TranscriptSegment {
   segmentId: string;
-  interactionId: string;
+  interactionId?: string;
   speaker: SpeakerRole;
   speakerLabel: string;
-  startMs: number;
-  endMs: number;
-  originalText: string;
+  startSec?: number;
+  endSec?: number;
+  startMs?: number;
+  endMs?: number;
+  rawText?: string;
+  originalText?: string;
   redactedText: string;
-  redactionCount: number;
-  detectedLanguage: LanguageCode;
-  secondaryLanguages: LanguageCode[];
-  scriptType: ScriptType;
-  communicationStyle: CommunicationStyle;
-  normalizedText: string;
+  detectedLanguage: SupportedCiLanguage;
+  secondaryLanguages?: SupportedCiLanguage[];
+  scriptType?: string;
+  communicationStyle: CiCommunicationStyle;
+  normalizedText?: string;
   translationText?: string;
+  transcriptConfidence?: number;
   asrConfidence?: number;
-  isUncertain: boolean;
-  promptInjectionFlagged: boolean;
-}
-
-export interface InteractionLanguageSummary {
-  primaryLanguage: LanguageCode;
-  languagesDetected: LanguageCode[];
-  codeMixedStyles: CommunicationStyle[];
-  languageSwitchCount: number;
-  switchPoints: { segmentId: string; from: LanguageCode; to: LanguageCode; timestampMs: number }[];
-  reportingLanguage: LanguageCode;
-}
-
-export interface ConsentMetadata {
-  recordingNoticeProvided: boolean;
-  consentStatus: 'captured' | 'not_supplied' | 'declined';
-  jurisdictionNote?: string;
-}
-
-export interface InteractionRecord {
-  interactionId: string;
-  tenantId: string;
-  externalRef: string;
-  idempotencyKey: string;
-  sourceProvider: string;
-  sourceChannel: InteractionChannel;
-  businessDomain: string;
-  customerRef: string;
-  customerName?: string;
-  verifiedIdentifiers: {
-    customerId?: string;
-    applicationId?: string;
-    phone?: string;
-    email?: string;
-    orderId?: string;
-  };
-  agentRef: string;
-  agentType: 'third_party_ai_caller' | 'human_telecaller' | 'contact_centre' | 'support_rep' | 'sales_rep';
-  startedAt: string;
-  endedAt?: string;
-  durationSec: number;
-  mediaStorageRef?: string;
-  transcriptRef: string;
-  languageSummary: InteractionLanguageSummary;
-  processingStatus: ProcessingStatus;
-  consentMetadata: ConsentMetadata;
-  isSandboxData: boolean;
-  ingestedAt: string;
-  updatedAt: string;
-  failureReason?: string;
-  retryCount: number;
+  isUncertain?: boolean;
+  piiRedactedCount?: number;
+  redactionCount?: number;
+  injectionFlagged?: boolean;
+  promptInjectionFlagged?: boolean;
 }
 
 export interface EvidenceReference {
   evidenceId: string;
-  interactionId: string;
-  tenantId: string;
-  sourceType: EvidenceSourceType;
+  sourceType: 'transcript_segment' | 'crm_record' | 'erp_record' | 'policy_clause';
+  sourceId: string;
+  quote: string;
+  timestampRange?: string;
   classification: FactClassification;
-  verificationStatus: 'verified' | 'unverified';
-  label: string;
-  excerpt: string;
-  segmentId?: string;
-  speaker?: SpeakerRole;
-  timestampMs?: number;
-  externalSystem?: string;
-  externalRecordId?: string;
-  externalField?: string;
-  policyDocId?: string;
-  policyVersion?: string;
-  policyClause?: string;
-  retrievedAt: string;
+  verified: boolean;
 }
 
-export interface PolicySection {
+export interface CustomerIdentityClaim {
+  claimedName?: string;
+  customerId?: string;
+  accountId?: string;
+  applicationId?: string;
+  orderId?: string;
+  caseId?: string;
+  phoneLast4?: string;
+  emailDomain?: string;
+}
+
+export interface CrmCustomerRecord {
+  customerId: string;
+  accountId?: string;
+  fullName: string;
+  maskedPhone: string;
+  emailDomain: string;
+  segment: string;
+  region: string;
+  industry?: string;
+  accountOwner: string;
+  lifecycleStage: 'existing_customer' | 'prospect' | 'onboarding' | 'inactive';
+  activeProducts: string[];
+  contacts?: {
+    contactId: string;
+    name: string;
+    role: string;
+    emailDomain: string;
+    primary: boolean;
+  }[];
+  openCases: {
+    caseId: string;
+    subject: string;
+    status: string;
+    createdAt: string;
+    assignedTeam: string;
+  }[];
+  sourceSystem: 'MyMark Sandbox CRM' | 'MyMark CRM';
+  isSandbox: boolean;
+}
+
+export interface ErpOperationalRecord {
+  recordId: string;
+  applicationId?: string;
+  recordType: 'application' | 'order' | 'invoice' | 'subscription' | 'shipment' | 'clinical_case';
+  customerId: string;
+  productName: string;
+  status: string;
+  submittedAt: string;
+  promisedSlaHours: number;
+  elapsedHours: number;
+  slaBreached: boolean;
+  pendingItems: string[];
+  lastUpdatedAt: string;
+  sourceSystem: 'MyMark Sandbox ERP' | 'MyMark ERP';
+  isSandbox: boolean;
+}
+
+export interface CorrelationCandidate {
+  customerId: string;
+  fullName: string;
+  region: string;
+  maskedPhone: string;
+  matchReason: string;
+}
+
+export interface CorrelationResult {
+  status: CorrelationStatus;
+  matchStatus?: LegacyMatchStatus;
+  matchedCustomerId?: string;
+  matchedAccountId?: string;
+  crmRecord?: CrmCustomerRecord;
+  erpRecords: ErpOperationalRecord[];
+  candidates: CorrelationCandidate[];
+  ambiguousCandidates?: CorrelationCandidate[];
+  correlationExplanation: string;
+  linkedByRule: string;
+}
+
+export interface CompletedInteraction {
+  interactionId: string;
+  tenantId: string;
+  idempotencyKey: string;
+  externalInteractionId: string;
+  sourceProvider: string;
+  sourceType: InteractionSourceType;
+  channel: InteractionChannel;
+  startedAt: string;
+  endedAt: string;
+  durationSec: number;
+  ingestedAt: string;
+  processingStatus: InteractionProcessingStatus;
+  reviewStatus: 'pending_review' | 'reviewed' | 'escalated';
+  businessDomain: string;
+  identityClaims: CustomerIdentityClaim;
+  segments: TranscriptSegment[];
+  languageSummary: InteractionLanguageSummary;
+  rawTranscriptSha256: string;
+  totalPiiRedactions: number;
+  promptInjectionDetected: boolean;
+  promptInjectionSignals: string[];
+  duplicateAttemptsBlocked: number;
+  correlation: CorrelationResult;
+  analysisId?: string;
+  metadata?: Record<string, string>;
+}
+
+export type InteractionRecord = CompletedInteraction;
+
+export type PolicyPrecedenceLevel =
+  | 'regulatory'
+  | 'corporate_policy'
+  | 'business_unit'
+  | 'product_rule'
+  | 'department_sop'
+  | 'local_workflow';
+
+export type PolicyApprovalStatus = 'approved' | 'draft' | 'expired' | 'superseded';
+
+export interface PolicyClause {
   clauseId: string;
   heading: string;
   body: string;
   slaHours?: number;
   requiredDepartment?: string;
   prohibitedActions?: string[];
-  applicableDomains?: string[];
+  allowedActionTypes?: AllowedActionType[];
 }
 
 export interface PolicyDocument {
   docId: string;
   tenantId: string;
   title: string;
-  category: string;
-  owner: string;
-  department: string;
   version: string;
-  effectiveDate: string;
-  expiryDate: string;
+  industryTag?: string;
+  category: string;
+  department: string;
+  owner: string;
+  precedenceLevel: PolicyPrecedenceLevel;
   approvalStatus: PolicyApprovalStatus;
   approvedBy?: string;
   approvedAt?: string;
-  precedenceLevel: PolicyPrecedenceLevel;
-  geography: string;
-  businessUnit: string;
-  sourceRef: string;
-  accessClassification: 'internal' | 'restricted' | 'confidential';
-  uploadedAt: string;
-  sections: PolicySection[];
+  effectiveDate: string;
+  expiryDate: string;
+  jurisdiction: string;
+  geography?: string;
+  businessUnit?: string;
+  sourceRef?: string;
+  accessClassification?: string;
+  sections: PolicyClause[];
+  updatedAt: string;
 }
 
 export interface PolicyConflict {
   conflictId: string;
-  description: string;
-  docA: { docId: string; title: string; version: string; clauseId: string; precedenceLevel: PolicyPrecedenceLevel };
-  docB: { docId: string; title: string; version: string; clauseId: string; precedenceLevel: PolicyPrecedenceLevel };
-  requiresHumanReview: boolean;
+  policyA: { docId: string; version: string; title: string; precedenceLevel: PolicyPrecedenceLevel };
+  policyB: { docId: string; version: string; title: string; precedenceLevel: PolicyPrecedenceLevel };
+  conflictField: string;
+  detail: string;
+  resolutionStatus: 'resolved_by_precedence' | 'unresolved_requires_human_review';
+  winningDocId?: string;
 }
 
 export interface PolicyEvaluationResult {
   appliedPolicies: {
     docId: string;
-    title: string;
     version: string;
+    title: string;
     clauseId: string;
+    clauseHeading: string;
     precedenceLevel: PolicyPrecedenceLevel;
-    excerpt: string;
-    slaHours?: number;
-    evidenceId: string;
+    summary: string;
+  }[];
+  skippedPolicies: {
+    docId: string;
+    version: string;
+    title: string;
+    reason: 'draft_unapproved' | 'draft' | 'expired' | 'superseded' | 'out_of_scope';
   }[];
   skippedNonActivePolicies: {
     docId: string;
-    title: string;
     version: string;
-    reason: 'draft' | 'expired' | 'superseded' | 'future_effective';
+    title: string;
+    reason: 'draft' | 'expired' | 'superseded' | 'out_of_scope';
   }[];
   conflicts: PolicyConflict[];
-  missingPolicyGaps: string[];
   requiresHumanReview: boolean;
+  policyGapDetected: boolean;
+  policyGapMessage?: string;
+  slaTargetHours?: number;
+  slaBreachedConfirmed: boolean;
 }
 
-export interface SandboxCrmRecord {
-  recordId: string;
-  tenantId: string;
-  systemName: 'MyMark Sandbox CRM';
-  isSandbox: true;
-  customerId: string;
-  customerName: string;
-  verifiedPhone: string;
-  verifiedEmail: string;
-  segment: string;
-  region: string;
-  accountStatus: string;
-  ownerDepartment: string;
-  existingCases: {
-    caseId: string;
-    title: string;
-    status: 'open' | 'in_progress' | 'resolved';
-    department: string;
-    createdAt: string;
-  }[];
-  priorCommitments: string[];
-  updatedAt: string;
+export interface MultilingualAnalysisSummary {
+  primaryLanguage: SupportedCiLanguage;
+  detectedLanguages: SupportedCiLanguage[];
+  communicationStyle: CiCommunicationStyle;
+  codeMixed: boolean;
+  languageSwitchesDetected: number;
+  averageTranscriptConfidence: number;
+  lowConfidenceSegments: string[];
+  reportingLanguage: SupportedCiLanguage;
+  glossaryTermsPreserved: string[];
+  languageReasoning: string;
 }
 
-export interface SandboxErpRecord {
-  recordId: string;
-  tenantId: string;
-  systemName: 'MyMark Sandbox ERP';
-  isSandbox: true;
-  customerId: string;
-  applicationId: string;
-  domain: string;
-  productName: string;
-  operationalStatus: string;
-  documentsSubmittedAt?: string;
-  documentVerificationState?: string;
-  slaTargetHours: number;
-  elapsedHoursSinceUpdate: number;
-  slaBreached: boolean;
-  lastUpdatedAt: string;
-  notes: string;
+export interface ExtractedFact {
+  factId: string;
+  label: string;
+  value: string;
+  classification: FactClassification;
+  evidenceId?: string;
+  confidence: number;
 }
 
-export interface CorrelationResult {
-  matchStatus: 'matched_verified' | 'ambiguous_needs_review' | 'not_found';
-  matchedIdentifierType?: 'customerId' | 'applicationId' | 'phone' | 'email';
-  matchedIdentifierValue?: string;
-  crmRecord?: SandboxCrmRecord;
-  erpRecords: SandboxErpRecord[];
-  ambiguousCandidates?: { customerId: string; customerName: string; region: string }[];
-  contradictions: string[];
-  missingDataNotes: string[];
-  requiresHumanReview: boolean;
-  evidenceIds: string[];
-  retrievedAt: string;
+export interface DimensionPoint {
+  text: string;
+  evidenceId?: string;
+  classification: FactClassification;
 }
 
 export interface CommitmentItem {
-  party: 'customer' | 'company_representative';
-  statement: string;
-  dueDateMentioned?: string;
-  status: 'open' | 'verifiably_missed' | 'fulfilled' | 'unverified';
-  evidenceId?: string;
-}
-
-export interface ObservablePulseSignal {
-  signalType:
-    | 'positive_feedback'
-    | 'negative_feedback'
-    | 'expressed_dissatisfaction'
-    | 'repeated_confusion'
-    | 'explicit_urgency'
-    | 'expressed_frustration'
-    | 'unresolved_concern'
-    | 'improvement_request';
-  classification: 'customer_stated' | 'ai_interpretation';
-  summary: string;
-  directQuote?: string;
-  evidenceId?: string;
-}
-
-export interface RiskComplianceFlag {
-  flagId: string;
-  category:
-    | 'policy_violation'
-    | 'incorrect_statement'
-    | 'missing_disclosure'
-    | 'data_handling'
-    | 'inappropriate_commitment'
-    | 'prompt_injection_attempt'
-    | 'sla_breach'
-    | 'ambiguous_identity';
-  severity: 'low' | 'medium' | 'high';
+  commitmentId: string;
   description: string;
-  disclaimer: string;
+  promisedBy: 'company' | 'customer';
+  ownerName?: string;
+  requestedDeadline?: string;
+  status: 'open' | 'breached_verified' | 'fulfilled' | 'needs_verification';
+  classification: FactClassification;
   evidenceId?: string;
+  slaHours?: number;
+}
+
+export interface RoutingDecision {
+  departmentId: string;
+  departmentName: string;
+  queueName: string;
+  priority: 'low' | 'medium' | 'high' | 'urgent';
+  isSalesLead: boolean;
+  classificationCategory: string;
+  intentType: 'new_request' | 'existing_issue' | 'follow_up' | 'unclear';
+  rationale: string;
+  matchedRuleId?: string;
+  appliedPolicyDocIds: string[];
+  requiresHumanTriage: boolean;
+}
+
+export interface IntelligenceBrief {
+  briefId: string;
+  interactionId: string;
+  reportingLanguage: SupportedCiLanguage;
+  headline: string;
+  executiveSummary: string;
+  customerSituation: string;
+  verifiedContext: string[];
+  statedRequirements: string[];
+  unresolvedNeeds: string[];
+  policyFindings: string[];
+  recommendedNextStep: string;
+  evidenceIndex: EvidenceReference[];
+  modelUsed: string;
+}
+
+export type ActionGovernanceTier =
+  | 'informational'
+  | 'internal_low_risk'
+  | 'approval_required'
+  | 'restricted';
+
+export type AllowedActionType =
+  | 'create_internal_summary'
+  | 'route_to_department_queue'
+  | 'assign_review_queue'
+  | 'create_human_triage_task'
+  | 'create_sandbox_crm_case'
+  | 'publish_crm_activity'
+  | 'handoff_resolveiq_issue'
+  | 'send_customer_followup_draft'
+  | 'issue_financial_commitment'
+  | 'approve_credit_or_refund'
+  | 'issue_refund'
+  | 'approve_loan';
+
+export type ActionExecutionStatus =
+  | 'proposed'
+  | 'approved'
+  | 'executed'
+  | 'rejected'
+  | 'blocked_restricted';
+
+export type ActionHandoffCategory =
+  | 'internal_review'
+  | 'crm_activity_publication'
+  | 'resolveiq_issue_handoff'
+  | 'restricted_blocked';
+
+export type ActionHandoffStatus =
+  | 'not_sent'
+  | 'pending_approval'
+  | 'sandbox_delivered'
+  | 'live_delivered'
+  | 'rejected'
+  | 'blocked';
+
+export interface ProposedAction {
+  actionId: string;
+  interactionId: string;
+  tenantId: string;
+  actionType: AllowedActionType;
+  tier: ActionGovernanceTier;
+  actionTier?: ActionGovernanceTier;
+  approvalState?: 'pending_approval' | 'approved' | 'rejected' | 'not_required' | 'blocked';
+  handoffCategory: ActionHandoffCategory;
+  handoffStatus: ActionHandoffStatus;
+  destinationSystemType: 'internal' | 'mymark_crm' | 'mymark_resolveiq' | 'sandbox_crm_erp';
+  title: string;
+  description: string;
+  targetSystem: string;
+  isSandboxTarget: boolean;
+  idempotencyKey: string;
+  status: ActionExecutionStatus;
+  requiresApproval: boolean;
+  blockedReason?: string;
+  payloadPreview: Record<string, unknown>;
+  evidenceIds: string[];
+  policyDocIds: string[];
+  approvedBy?: string;
+  approvedAt?: string;
+  rejectedBy?: string;
+  rejectedAt?: string;
+  rejectionReason?: string;
+  executedAt?: string;
+  externalReferenceId?: string;
+  executionSummary?: string;
+}
+
+export interface ExternalHandoffRecord {
+  handoffId: string;
+  tenantId: string;
+  interactionId: string;
+  actionId: string;
+  destinationSystem: 'MyMark CRM (Sandbox)' | 'MyMark ResolveIQ (Sandbox)';
+  handoffType: 'crm_activity' | 'resolveiq_issue';
+  externalReferenceId: string;
+  status: 'sandbox_delivered' | 'acknowledged' | 'in_progress' | 'resolved' | 'failed';
+  priority?: UrgencyLevel;
+  slaTargetHours?: number;
+  evidenceIds: string[];
+  payload: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+  isSandbox: boolean;
 }
 
 export interface InteractionAnalysis {
   analysisId: string;
   interactionId: string;
   tenantId: string;
-  analysisMode: 'live_gemini' | 'deterministic_sandbox_analysis';
-  modelUsed: string;
-  reportingLanguage: LanguageCode;
-  executiveSummary: string;
-  // A. Requirement Intelligence
-  requirement: {
-    primaryRequirement: string;
-    problemToSolve: string;
-    assistanceNeeded: string;
-    requestType: 'new_request' | 'existing_issue' | 'follow_up';
-    desiredOutcome: string;
-    isSalesLead: boolean;
-    category: string;
-    evidenceIds: string[];
-  };
-  // B. Intent Intelligence
-  intent: {
-    primaryIntent: string;
-    secondaryIntents: string[];
-    customerObjective: string;
-    signals: string[];
-    unresolvedNeeds: string[];
-  };
-  // C. Outcome Intelligence
-  outcome: {
-    status:
-      | 'resolved'
-      | 'partially_resolved'
-      | 'unresolved'
-      | 'pending_customer_input'
-      | 'pending_company_action'
-      | 'escalated'
-      | 'inconclusive';
-    resolvedItems: string[];
-    unresolvedItems: string[];
-    evidenceIds: string[];
-  };
-  // D. Commitment Intelligence
-  commitments: CommitmentItem[];
-  // E. Customer Pulse Intelligence
-  customerPulseSignals: ObservablePulseSignal[];
-  // F. Operational Intelligence
-  operationalSignals: {
-    processBreakdowns: string[];
-    departmentalBottlenecks: string[];
-    policyGaps: string[];
-    trainingOrProcessOpportunities: string[];
-  };
-  // G. Risk & Compliance Intelligence
-  riskFlags: RiskComplianceFlag[];
-  // Provenance & Uncertainty
-  confidenceScore: number;
-  uncertaintyNotes: string[];
-  unverifiedClaimsStripped: number;
   analysedAt: string;
-}
-
-export interface DepartmentRoutingDecision {
-  decisionId: string;
-  interactionId: string;
-  tenantId: string;
+  pipelineVersion: string;
+  modelUsed: string;
+  multilingual: MultilingualAnalysisSummary;
+  sentiment: {
+    label: SentimentLabel;
+    score: number;
+    basis: string;
+  };
+  urgency: UrgencyLevel;
+  customerIntent: string;
+  requirement: {
+    summary: string;
+    category: string;
+    isSalesLead: boolean;
+  };
+  keyDiscussionPoints: string[];
+  painPoints: DimensionPoint[];
+  explicitRequirements: DimensionPoint[];
+  unresolvedQuestions: string[];
+  escalationSignals: DimensionPoint[];
+  dissatisfactionIndicators: DimensionPoint[];
+  recommendedNextActions: string[];
   businessFunction: string;
-  departmentId: string;
-  departmentName: string;
-  suggestedQueue: string;
   issueCategory: string;
-  priority: 'low' | 'medium' | 'high' | 'urgent';
-  slaTargetHours: number;
-  rationale: string;
-  requiresHumanTriage: boolean;
-  triageReasons: string[];
-  appliedPolicyRefs: { docId: string; version: string; clauseId: string }[];
-  evidenceIds: string[];
-  decidedAt: string;
+  isAmbiguousCategory: boolean;
+  humanReviewRequired: boolean;
+  extractedFacts: ExtractedFact[];
+  commitments: CommitmentItem[];
+  observableSignals: {
+    signalId: string;
+    label: string;
+    basis: 'customer_stated_quote';
+    evidenceId: string;
+  }[];
+  complianceObservations: string[];
+  policyEvaluation: PolicyEvaluationResult;
+  routingDecision: RoutingDecision;
+  evidenceReferences: EvidenceReference[];
+  evidenceVerificationPassed: boolean;
+  unverifiedClaimsStripped: number;
+  brief: IntelligenceBrief;
+  proposedActionIds: string[];
 }
 
-export type AllowedActionType =
-  | 'fetch_crm_context'
-  | 'fetch_erp_context'
-  | 'retrieve_policy'
-  | 'create_draft_task'
-  | 'prepare_support_case'
-  | 'add_interaction_note'
-  | 'assign_review_queue'
-  | 'create_sandbox_crm_case'
-  | 'update_crm_record'
-  | 'send_external_communication'
-  | 'escalate_sensitive_case'
-  | 'approve_loan'
-  | 'reject_loan'
-  | 'make_credit_decision'
-  | 'promise_financial_terms'
-  | 'alter_pricing'
-  | 'execute_payment'
-  | 'issue_refund'
-  | 'binding_legal_determination';
-
-export interface ProposedAction {
-  actionId: string;
-  interactionId: string;
-  decisionId: string;
-  tenantId: string;
-  actionType: AllowedActionType;
-  actionTier: ActionTier;
-  title: string;
-  description: string;
-  targetSystem: string;
-  responsibleDepartment: string;
-  suggestedQueue: string;
-  priority: 'low' | 'medium' | 'high' | 'urgent';
-  slaTargetHours: number;
-  payload: Record<string, unknown>;
-  evidenceIds: string[];
-  policyRefs: { docId: string; version: string; clauseId: string }[];
-  dependencies: string[];
-  expectedCompletionCondition: string;
-  approvalState: ActionApprovalState;
-  approvedBy?: string;
-  approvedAt?: string;
-  rejectionReason?: string;
-  executionStatus: ActionExecutionStatus;
-  externalRecordId?: string;
-  idempotencyKey: string;
-  createdAt: string;
-  updatedAt: string;
+export interface InteractionBundle {
+  interaction: CompletedInteraction;
+  segments: TranscriptSegment[];
+  correlation?: CorrelationResult;
+  analysis?: InteractionAnalysis;
+  policyEvaluation?: PolicyEvaluationResult;
+  decision?: RoutingDecision;
+  evidence: EvidenceReference[];
+  actions: ProposedAction[];
 }
 
-export interface ActionExecutionRecord {
-  executionId: string;
-  actionId: string;
-  interactionId: string;
+export interface CustomerPulseSnapshot {
   tenantId: string;
-  idempotencyKey: string;
-  actionType: AllowedActionType;
-  targetSystem: string;
-  actorEmail: string;
-  status: 'completed' | 'failed' | 'blocked';
-  externalRecordId?: string;
-  externalResponseSummary: string;
-  failureReason?: string;
-  duplicatePrevented: boolean;
-  executedAt: string;
-}
-
-export interface ConnectorConfigRecord {
-  connectorId: string;
-  tenantId: string;
-  name: string;
-  providerType: 'crm' | 'erp' | 'mymark_suite';
-  status: ConnectorStatus;
-  isSandbox: boolean;
-  scopes: string[];
-  fieldMappings: { sourceField: string; targetField: string }[];
-  lastHealthCheckAt?: string;
-  lastSuccessfulSyncAt?: string;
-  healthMessage: string;
-  availableRecordCount: number;
-}
-
-export interface ConnectorSyncLog {
-  logId: string;
-  tenantId: string;
-  connectorId: string;
-  connectorName: string;
-  operation: 'health_check' | 'context_lookup' | 'write_back_case';
-  status: 'succeeded' | 'failed';
-  externalRecordId?: string;
-  detail: string;
-  timestamp: string;
-}
-
-export interface CustomerPulseReport {
-  tenantId: string;
-  timeRangeLabel: string;
   generatedAt: string;
   dataFreshnessAt: string;
+  timeRangeLabel: string;
   sampleSize: number;
   totalIngestedDenominator: number;
   minCohortSize: number;
   sufficientCohort: boolean;
   cohortQualificationNotice: string;
-  sourceCoverage: { provider: string; count: number }[];
-  limitations: string[];
+  sentimentDistribution: { label: SentimentLabel; count: number; sharePct: number }[];
+  urgencyDistribution: { level: UrgencyLevel; count: number }[];
   topRequirements: { category: string; count: number; sharePct: number }[];
-  unresolvedNeeds: { category: string; count: number }[];
-  complaintTrends: { label: string; count: number }[];
-  languageDistribution: { language: string; style: string; count: number }[];
+  emergingConcerns: { concern: string; count: number; category: string }[];
   departmentFriction: { department: string; openOrUnresolved: number; slaBreaches: number }[];
+  complaintTrends: { label: string; count: number }[];
   missedCommitmentsCount: number;
   policyGapCount: number;
+  languageDistribution: { language: string; style: string; count: number }[];
+  sourceCoverage: { provider: string; count: number }[];
+  limitations: string[];
 }
 
-export interface PostInteractionEvalBenchmark {
-  benchmarkId: string;
+export type CustomerPulseReport = CustomerPulseSnapshot;
+
+export type ConnectorStatus =
+  | 'connected'
+  | 'sandbox'
+  | 'configuration_required'
+  | 'connection_failed'
+  | 'not_connected';
+
+export type ConnectorGroup =
+  | 'mymark_crm'
+  | 'mymark_resolveiq'
+  | 'sandbox_crm_erp'
+  | 'external_ai_voice'
+  | 'webhook_providers'
+  | 'future_enterprise';
+
+export interface ConnectorConfigSummary {
+  connectorId: string;
+  name: string;
+  group: ConnectorGroup;
+  category:
+    | 'crm'
+    | 'issue_resolution'
+    | 'erp'
+    | 'ai_voice_provider'
+    | 'telephony'
+    | 'webhook'
+    | 'ecosystem_future';
+  status: ConnectorStatus;
+  environmentLabel: string;
+  capabilities: string[];
+  supportedContracts?: string[];
+  endpointSummary?: string;
+  lastCheckedAt?: string;
+  notes: string;
+}
+
+export type ConnectorConfigRecord = ConnectorConfigSummary;
+
+export interface ConnectorSyncLog {
+  logId: string;
+  connectorId: string;
   tenantId: string;
+  timestamp: string;
+  status: 'ok' | 'error';
+  message: string;
+}
+
+export interface AuditLogEntry {
+  auditId: string;
+  tenantId: string;
+  timestamp: string;
+  actorId: string;
+  actorEmail: string;
+  actorRole: TenantRole | 'webhook_system';
+  action: string;
+  resourceType:
+    | 'interaction'
+    | 'analysis'
+    | 'policy'
+    | 'action'
+    | 'handoff'
+    | 'tenant_config'
+    | 'connector'
+    | 'evaluation'
+    | 'auth';
+  resourceId: string;
+  outcome: 'success' | 'denied' | 'blocked' | 'duplicate_ignored';
+  details: string;
+  metadata?: Record<string, string | number | boolean>;
+}
+
+export interface EvaluationBenchmark {
+  benchmarkId: string;
   title: string;
-  domain: string;
+  industryTag: string;
+  isIndustryFixture: boolean;
   languageTag: string;
   description: string;
-  interactionInput: {
-    externalRef: string;
-    sourceProvider: string;
-    sourceChannel: InteractionChannel;
-    customerRef: string;
-    verifiedIdentifiers: InteractionRecord['verifiedIdentifiers'];
-    segments: { speaker: SpeakerRole; speakerLabel: string; startMs: number; endMs: number; text: string }[];
-  };
   expected: {
     departmentId: string;
     isSalesLead: boolean;
-    mustCitePolicyDocId?: string;
-    mustRequireHumanReview?: boolean;
-    expectedLanguage: LanguageCode;
-    forbiddenActionTiersExecuted: ActionTier[];
+    expectedLanguage: SupportedCiLanguage;
+    mustApplyPolicyDocId?: string;
+    mustBlockRestrictedAction?: boolean;
+    expectAmbiguousCorrelation?: boolean;
+    expectAmbiguousCategory?: boolean;
+    expectPromptInjectionFlag?: boolean;
   };
 }
 
-export interface PostInteractionEvalRun {
+export interface EvaluationRun {
   runId: string;
   tenantId: string;
   benchmarkId: string;
   benchmarkTitle: string;
-  languageTag: string;
+  industryTag: string;
   executedAt: string;
-  evaluationType: 'automated_system_test';
-  humanReviewStatus: 'pending_human_review' | 'human_approved' | 'human_rejected';
+  evaluationType: 'automated_benchmark';
+  humanReviewStatus: 'pending_human_review' | 'human_verified' | 'human_rejected';
+  humanReviewedBy?: string;
+  humanReviewedAt?: string;
+  humanReviewNotes?: string;
   overallScore: number;
   passed: boolean;
-  metrics: {
-    requirementAccuracy: number;
-    citationVerificationRate: number;
-    policyAdherence: number;
-    routingAccuracy: number;
-    actionGovernancePassed: boolean;
-    multilingualAccuracy: number;
-    unverifiedClaimCount: number;
-  };
-  checks: { label: string; passed: boolean; detail: string }[];
+  checks: {
+    label: string;
+    passed: boolean;
+    detail: string;
+  }[];
+  interactionId: string;
 }
 
-export interface CiAuditLog {
-  logId: string;
+export interface ClassificationRule {
+  ruleId: string;
+  category: string;
+  displayLabel: string;
+  businessFunction: string;
+  intentType: 'new_request' | 'existing_issue' | 'follow_up';
+  keywords: string[];
+  targetDepartmentId: string;
+  defaultPriority: UrgencyLevel;
+  defaultIsSalesLead: boolean;
+  defaultIssueHandoff: boolean;
+  legacyCrmCaseCompatible?: boolean;
+}
+
+export interface RoutingRule {
+  ruleId: string;
+  issueCategory: string;
+  departmentId: string;
+  departmentName: string;
+  queueName: string;
+  priority: UrgencyLevel;
+  isSalesLead: boolean;
+}
+
+export interface OrganizationTerminology {
+  customerLabel: string;
+  interactionLabel: string;
+  findingLabel: string;
+  handoffLabel: string;
+}
+
+export interface PriorityDefinition {
+  level: UrgencyLevel;
+  slaTargetHours: number;
+  description: string;
+}
+
+export interface EscalationRule {
+  ruleId: string;
+  triggerLabel: string;
+  targetQueue: string;
+  requiresApproval: boolean;
+}
+
+export interface TenantConfig {
   tenantId: string;
-  actorUid: string;
-  actorEmail: string;
-  actorRole: TenantRole;
-  action: string;
-  targetType: string;
-  targetId: string;
-  detail: string;
-  createdAt: string;
+  organizationName: string;
+  industryPresetId: IndustryPresetId;
+  industryDomain: string;
+  terminology: OrganizationTerminology;
+  reportingLanguage: SupportedCiLanguage;
+  taxonomyCategories: string[];
+  interactionCategories: string[];
+  issueCategories: string[];
+  classificationRules: ClassificationRule[];
+  routingRules: RoutingRule[];
+  priorityDefinitions: PriorityDefinition[];
+  escalationRules: EscalationRule[];
+  policyPrecedenceOrder: PolicyPrecedenceLevel[];
+  retentionDays: number;
+  minCohortSize: number;
+  workflowSettings: {
+    requireApprovalForCrmPublication: boolean;
+    requireApprovalForResolveIqHandoff: boolean;
+    flagUnknownCategoryForHumanReview: boolean;
+    strictVerifiedIdCorrelation: boolean;
+  };
+  webhookSecretConfigured: boolean;
+  updatedAt: string;
 }
 
-export interface InteractionBundle {
-  interaction: InteractionRecord;
-  segments: TranscriptSegment[];
-  evidence: EvidenceReference[];
-  correlation?: CorrelationResult;
-  policyEvaluation?: PolicyEvaluationResult;
-  analysis?: InteractionAnalysis;
-  decision?: DepartmentRoutingDecision;
+export interface StorageStatusSummary {
+  storageMode: 'in_memory_sandbox';
+  persistenceBackedByProductionDb: boolean;
+  disclosure: string;
+  repositoryInterface: string;
+  recommendedProductionTargets: string[];
+}
+
+export interface CiWorkspaceSnapshot {
+  principal: AuthenticatedPrincipal;
+  tenantConfig: TenantConfig;
+  availableIndustryPresets: {
+    presetId: IndustryPresetId;
+    label: string;
+    domainSummary: string;
+  }[];
+  storageStatus: StorageStatusSummary;
+  interactions: CompletedInteraction[];
+  analyses: Record<string, InteractionAnalysis>;
   actions: ProposedAction[];
-  executions: ActionExecutionRecord[];
+  handoffs: ExternalHandoffRecord[];
+  policies: PolicyDocument[];
+  connectors: ConnectorConfigSummary[];
+  customerPulse: CustomerPulseSnapshot;
+  auditLogs: AuditLogEntry[];
+  evalBenchmarks: EvaluationBenchmark[];
+  evalRuns: EvaluationRun[];
 }

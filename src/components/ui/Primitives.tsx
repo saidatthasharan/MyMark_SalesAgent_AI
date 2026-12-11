@@ -1,5 +1,6 @@
-import React from 'react';
-import { AlertTriangle, CheckCircle2, Info, Loader2 } from 'lucide-react';
+import React, { useEffect } from 'react';
+import { AlertTriangle, CheckCircle2, Info, Loader2, X } from 'lucide-react';
+import { EvidenceBasis, HealthCategory, SentimentLabel, UrgencyLevel } from '../../types/mci';
 
 export function Panel({
   children,
@@ -35,7 +36,7 @@ export function SectionHeader({
   );
 }
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'accent';
 export type ButtonSize = 'sm' | 'md';
 
 export function Button({
@@ -57,11 +58,12 @@ export function Button({
 
   const sizes: Record<ButtonSize, string> = {
     sm: 'text-xs px-3 py-1.5 min-h-[34px]',
-    md: 'text-sm px-4 py-2 min-h-[40px]',
+    md: 'text-sm px-4 py-2 min-h-[38px]',
   };
 
   const variants: Record<ButtonVariant, string> = {
     primary: 'bg-slate-900 text-white hover:bg-slate-800 border border-slate-900',
+    accent: 'bg-blue-700 text-white hover:bg-blue-800 border border-blue-700',
     secondary: 'bg-white text-slate-800 hover:bg-slate-50 border border-slate-300',
     ghost: 'bg-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-transparent',
     danger: 'bg-white text-red-700 hover:bg-red-50 border border-red-300',
@@ -84,19 +86,39 @@ export function MetricTile({
   label,
   value,
   subtext,
+  tone = 'neutral',
+  onClick,
 }: {
   label: string;
   value: string | number;
   subtext: string;
+  tone?: 'neutral' | 'ok' | 'warn' | 'error' | 'accent';
+  onClick?: () => void;
 }) {
+  const valueTone: Record<typeof tone, string> = {
+    neutral: 'text-slate-900',
+    ok: 'text-emerald-700',
+    warn: 'text-amber-700',
+    error: 'text-red-700',
+    accent: 'text-blue-700',
+  };
+  const Tag = onClick ? 'button' : 'div';
   return (
-    <div className="bg-white border border-slate-200/90 rounded-lg p-5">
+    <Tag
+      type={onClick ? 'button' : undefined}
+      onClick={onClick}
+      className={`bg-white border border-slate-200/90 rounded-lg p-5 text-left w-full ${
+        onClick ? 'hover:border-slate-300 transition-colors cursor-pointer' : ''
+      }`}
+    >
       <p className="text-xs font-medium text-slate-500">{label}</p>
-      <p className="mt-2 text-2xl font-semibold text-slate-900 font-mono tabular-nums tracking-tight">
+      <p
+        className={`mt-2 text-2xl font-semibold font-mono tabular-nums tracking-tight ${valueTone[tone]}`}
+      >
         {value}
       </p>
-      <p className="mt-1.5 text-xs text-slate-500">{subtext}</p>
-    </div>
+      <p className="mt-1.5 text-xs text-slate-500 leading-snug">{subtext}</p>
+    </Tag>
   );
 }
 
@@ -115,6 +137,80 @@ export function StatusText({
     neutral: 'text-slate-600 font-medium',
   };
   return <span className={`text-xs whitespace-nowrap ${styles[tone]}`}>{label}</span>;
+}
+
+export function HealthScoreInline({
+  score,
+  category,
+}: {
+  score: number;
+  category: HealthCategory;
+}) {
+  const barColor =
+    category === 'Healthy'
+      ? 'bg-emerald-600'
+      : category === 'Watchlist'
+        ? 'bg-amber-500'
+        : 'bg-red-600';
+  const textColor =
+    category === 'Healthy'
+      ? 'text-emerald-700'
+      : category === 'Watchlist'
+        ? 'text-amber-700'
+        : 'text-red-700';
+
+  return (
+    <div className="flex items-center gap-2.5 min-w-[130px]">
+      <span className={`text-sm font-semibold font-mono tabular-nums w-8 ${textColor}`}>
+        {score}
+      </span>
+      <div className="flex-1 h-1.5 bg-slate-100 rounded-sm overflow-hidden max-w-[76px]">
+        <div className={`h-full ${barColor}`} style={{ width: `${Math.max(4, Math.min(100, score))}%` }} />
+      </div>
+      <span className={`text-xs font-medium whitespace-nowrap ${textColor}`}>{category}</span>
+    </div>
+  );
+}
+
+export function SentimentText({
+  sentiment,
+  score,
+}: {
+  sentiment: SentimentLabel;
+  score?: number;
+}) {
+  const tone: Record<SentimentLabel, string> = {
+    Positive: 'text-emerald-700',
+    Neutral: 'text-slate-600',
+    Mixed: 'text-amber-700',
+    Negative: 'text-red-700',
+  };
+  return (
+    <span className={`text-xs font-medium whitespace-nowrap tabular-nums ${tone[sentiment]}`}>
+      {sentiment}
+      {typeof score === 'number' ? ` (${score >= 0 ? '+' : ''}${score})` : ''}
+    </span>
+  );
+}
+
+export function UrgencyText({ level }: { level: UrgencyLevel }) {
+  const tone: Record<UrgencyLevel, string> = {
+    Critical: 'text-red-700 font-semibold',
+    High: 'text-amber-700 font-medium',
+    Medium: 'text-blue-700 font-medium',
+    Low: 'text-slate-600 font-medium',
+  };
+  return <span className={`text-xs whitespace-nowrap ${tone[level]}`}>{level}</span>;
+}
+
+export function BasisText({ basis }: { basis: EvidenceBasis }) {
+  const map: Record<EvidenceBasis, { label: string; cls: string }> = {
+    explicitly_stated: { label: 'Explicitly stated', cls: 'text-emerald-700' },
+    ai_inferred: { label: 'AI-inferred', cls: 'text-blue-700' },
+    needs_human_verification: { label: 'Needs verification', cls: 'text-amber-700' },
+  };
+  const item = map[basis];
+  return <span className={`text-[11px] font-medium uppercase tracking-wider ${item.cls}`}>{item.label}</span>;
 }
 
 export function EmptyState({
@@ -176,6 +272,65 @@ export function Banner({
   );
 }
 
+export function Modal({
+  open,
+  onClose,
+  title,
+  description,
+  children,
+  maxWidth = 'max-w-2xl',
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  description?: string;
+  children: React.ReactNode;
+  maxWidth?: string;
+}) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 overflow-y-auto"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className={`w-full ${maxWidth} bg-white border border-slate-200 rounded-lg shadow-xl my-8 overflow-hidden`}
+      >
+        <div className="flex items-start justify-between gap-4 px-5 py-4 border-b border-slate-200">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">{title}</h2>
+            {description && <p className="text-xs text-slate-500 mt-0.5">{description}</p>}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close dialog"
+            className="p-1.5 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="p-5 max-h-[80vh] overflow-y-auto">{children}</div>
+      </div>
+    </div>
+  );
+}
+
 export function InputLabel({
   htmlFor,
   children,
@@ -201,7 +356,25 @@ export const INPUT_CLASS =
 export function formatShortDate(iso: string): string {
   try {
     const d = new Date(iso);
-    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    return d.toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return iso;
+  }
+}
+
+export function formatDateOnly(iso: string): string {
+  try {
+    const d = new Date(iso.length === 10 ? `${iso}T00:00:00` : iso);
+    return d.toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
   } catch {
     return iso;
   }
@@ -212,13 +385,32 @@ export function statusToneForQualification(
 ): 'ok' | 'warn' | 'error' | 'neutral' | 'accent' {
   switch (status) {
     case 'qualified':
+    case 'Resolved':
+    case 'Closed':
+    case 'Completed':
+    case 'Healthy':
+    case 'Active':
+    case 'Expansion':
       return 'ok';
     case 'handed_off':
     case 'qualifying':
+    case 'In Progress':
+    case 'Pending Customer':
+    case 'Watchlist':
+    case 'Executive Review':
+    case 'Renewal':
+    case 'Acknowledged':
       return 'warn';
     case 'opted_out':
     case 'disqualified':
+    case 'Escalated':
+    case 'Overdue':
+    case 'At Risk':
       return 'error';
+    case 'New':
+    case 'Open':
+    case 'Onboarding':
+      return 'accent';
     default:
       return 'neutral';
   }

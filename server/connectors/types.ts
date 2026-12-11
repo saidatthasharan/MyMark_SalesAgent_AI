@@ -1,10 +1,50 @@
 import {
   ConnectorConfigRecord,
+  ConnectorConfigSummary,
   ConnectorSyncLog,
   CorrelationResult,
+  CustomerIdentityClaim,
+  ErpOperationalRecord,
   EvidenceReference,
   InteractionRecord,
 } from '../../src/types/ci';
+
+export interface SandboxCaseInput {
+  idempotencyKey: string;
+  customerId?: string;
+  subject: string;
+  summary: string;
+  assignedDepartment: string;
+  priority: 'low' | 'medium' | 'high' | 'urgent';
+  evidenceIds: string[];
+  policyDocIds: string[];
+}
+
+export interface SandboxActionExecutionResult {
+  externalReferenceId: string;
+  targetSystem: string;
+  isSandbox: boolean;
+  executedAt: string;
+  summary: string;
+  idempotentReplay: boolean;
+}
+
+export interface CrmConnector {
+  readonly connectorId: string;
+  readonly name: string;
+  readonly isSandbox: boolean;
+  correlateIdentity(claims: CustomerIdentityClaim): CorrelationResult;
+  createSandboxCase(input: SandboxCaseInput): SandboxActionExecutionResult;
+  getAllConnectorConfigs(): ConnectorConfigSummary[];
+}
+
+export interface ErpConnector {
+  readonly connectorId: string;
+  readonly name: string;
+  readonly isSandbox: boolean;
+  getOperationalRecordsByCustomer(customerId: string): ErpOperationalRecord[];
+  getOperationalRecordById(recordId: string): ErpOperationalRecord | null;
+}
 
 export interface SandboxCaseCreateRequest {
   tenantId: string;

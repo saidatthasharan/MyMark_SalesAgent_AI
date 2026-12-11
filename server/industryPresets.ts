@@ -1,0 +1,926 @@
+// ============================================================================
+// MyMark Conversation Intelligence — Configurable Industry Blueprints
+// Domain-agnostic defaults supporting 8 enterprise industries without
+// hardcoding financial-services or personal-loan assumptions.
+// ============================================================================
+
+import {
+  ClassificationRule,
+  EscalationRule,
+  IndustryPresetId,
+  OrganizationTerminology,
+  PriorityDefinition,
+  RoutingRule,
+  TenantConfig,
+} from '../src/types/ci';
+
+export interface IndustryPresetDefinition {
+  presetId: IndustryPresetId;
+  label: string;
+  domainSummary: string;
+  terminology: OrganizationTerminology;
+  interactionCategories: string[];
+  issueCategories: string[];
+  classificationRules: ClassificationRule[];
+  routingRules: RoutingRule[];
+  priorityDefinitions: PriorityDefinition[];
+  escalationRules: EscalationRule[];
+}
+
+const DEFAULT_PRIORITIES: PriorityDefinition[] = [
+  { level: 'urgent', slaTargetHours: 4, description: 'Verified SLA breach, outage, regulatory risk, or executive escalation.' },
+  { level: 'high', slaTargetHours: 12, description: 'Active customer disruption, billing dispute, or explicit deadline pressure.' },
+  { level: 'medium', slaTargetHours: 24, description: 'Standard operational follow-up, onboarding question, or feature inquiry.' },
+  { level: 'low', slaTargetHours: 72, description: 'General feedback, documentation request, or non-urgent inquiry.' },
+];
+
+// Cross-industry compatibility rules appended at lower priority so billing, sales,
+// and financial-services QA fixtures remain deterministically classifiable via config
+// rather than hardcoded branches in intelligenceEngine.ts.
+const UNIVERSAL_COMPATIBILITY_CLASSIFICATION_RULES: ClassificationRule[] = [
+  {
+    ruleId: 'cls_compat_billing',
+    category: 'billing_dispute',
+    displayLabel: 'Billing & Invoice Dispute',
+    businessFunction: 'Billing & Revenue Operations',
+    intentType: 'existing_issue',
+    keywords: [
+      'refund',
+      'charged twice',
+      'billing',
+      'invoice',
+      'debit',
+      'overcharge',
+      'duplicate charge',
+      'credit note',
+      'reimburse',
+      'waive',
+    ],
+    targetDepartmentId: 'dept_billing',
+    defaultPriority: 'high',
+    defaultIsSalesLead: false,
+    defaultIssueHandoff: true,
+    legacyCrmCaseCompatible: true,
+  },
+  {
+    ruleId: 'cls_compat_app_support',
+    category: 'application_support',
+    displayLabel: 'Application Support',
+    businessFunction: 'Operations & Application Support',
+    intentType: 'existing_issue',
+    keywords: [
+      'application',
+      'kyc',
+      'documents uploaded',
+      'documents submit',
+      'loan status',
+      'personal loan',
+      'verification',
+      'app-pl-',
+      'underwriting',
+      'disbursal',
+      'salary slip',
+    ],
+    targetDepartmentId: 'dept_app_support',
+    defaultPriority: 'high',
+    defaultIsSalesLead: false,
+    defaultIssueHandoff: true,
+    legacyCrmCaseCompatible: true,
+  },
+  {
+    ruleId: 'cls_compat_sales',
+    category: 'new_sales_inquiry',
+    displayLabel: 'New Commercial Inquiry',
+    businessFunction: 'Commercial & Sales Operations',
+    intentType: 'new_request',
+    keywords: [
+      'pricing',
+      'new plan',
+      'quote',
+      'enterprise license',
+      'request demo',
+      'upgrade seats',
+      'procurement',
+      'want to purchase',
+      'new subscription',
+    ],
+    targetDepartmentId: 'dept_sales_inbound',
+    defaultPriority: 'medium',
+    defaultIsSalesLead: true,
+    defaultIssueHandoff: false,
+  },
+];
+
+const UNIVERSAL_COMPATIBILITY_ROUTING_RULES: RoutingRule[] = [
+  {
+    ruleId: 'rt_compat_billing',
+    issueCategory: 'billing_dispute',
+    departmentId: 'dept_billing',
+    departmentName: 'Billing Operations',
+    queueName: 'Billing Dispute & Reconciliation Desk',
+    priority: 'high',
+    isSalesLead: false,
+  },
+  {
+    ruleId: 'rt_compat_app_support',
+    issueCategory: 'application_support',
+    departmentId: 'dept_app_support',
+    departmentName: 'Application Support',
+    queueName: 'Document Verification & SLA Escalation Desk',
+    priority: 'high',
+    isSalesLead: false,
+  },
+  {
+    ruleId: 'rt_compat_sales',
+    issueCategory: 'new_sales_inquiry',
+    departmentId: 'dept_sales_inbound',
+    departmentName: 'Commercial Advisory',
+    queueName: 'Qualified Commercial Inquiries',
+    priority: 'medium',
+    isSalesLead: true,
+  },
+  {
+    ruleId: 'rt_compat_general_review',
+    issueCategory: 'general_review',
+    departmentId: 'dept_general_review',
+    departmentName: 'Operations Review Queue',
+    queueName: 'Unclassified & Human Review Triage',
+    priority: 'medium',
+    isSalesLead: false,
+  },
+];
+
+export const INDUSTRY_PRESETS: Record<IndustryPresetId, IndustryPresetDefinition> = {
+  enterprise_saas: {
+    presetId: 'enterprise_saas',
+    label: 'Enterprise SaaS',
+    domainSummary: 'B2B software onboarding, technical escalations, renewals, SSO/API incidents, and billing.',
+    terminology: {
+      customerLabel: 'Account',
+      interactionLabel: 'Customer Interaction',
+      findingLabel: 'Evidence-Backed Finding',
+      handoffLabel: 'Downstream Handoff',
+    },
+    interactionCategories: [
+      'technical_escalation',
+      'onboarding_and_integration',
+      'renewal_and_expansion',
+      'billing_dispute',
+      'new_sales_inquiry',
+      'general_review',
+    ],
+    issueCategories: [
+      'technical_escalation',
+      'onboarding_and_integration',
+      'billing_dispute',
+      'sla_breach',
+      'general_review',
+    ],
+    classificationRules: [
+      {
+        ruleId: 'cls_saas_tech',
+        category: 'technical_escalation',
+        displayLabel: 'Technical & SLA Escalation',
+        businessFunction: 'Technical Support & Reliability',
+        intentType: 'existing_issue',
+        keywords: [
+          'sso',
+          'outage',
+          'api error',
+          'latency',
+          'webhook failing',
+          '500 error',
+          'downtime',
+          'sync failed',
+          'production issue',
+          'login broken',
+          'incident',
+          'sub-saas-',
+        ],
+        targetDepartmentId: 'dept_tech_escalation',
+        defaultPriority: 'urgent',
+        defaultIsSalesLead: false,
+        defaultIssueHandoff: true,
+      },
+      {
+        ruleId: 'cls_saas_onboarding',
+        category: 'onboarding_and_integration',
+        displayLabel: 'Onboarding & Integration',
+        businessFunction: 'Customer Success & Implementation',
+        intentType: 'follow_up',
+        keywords: [
+          'onboarding',
+          'sandbox setup',
+          'implementation',
+          'data migration',
+          'connector setup',
+          'training session',
+          'go-live',
+        ],
+        targetDepartmentId: 'dept_customer_success',
+        defaultPriority: 'medium',
+        defaultIsSalesLead: false,
+        defaultIssueHandoff: true,
+      },
+      {
+        ruleId: 'cls_saas_renewal',
+        category: 'renewal_and_expansion',
+        displayLabel: 'Renewal & Expansion',
+        businessFunction: 'Account Management & Commercial',
+        intentType: 'follow_up',
+        keywords: [
+          'renewal',
+          'contract term',
+          'seat expansion',
+          'annual plan',
+          'churn',
+          'cancel subscription',
+          'switching vendor',
+        ],
+        targetDepartmentId: 'dept_customer_success',
+        defaultPriority: 'high',
+        defaultIsSalesLead: false,
+        defaultIssueHandoff: false,
+      },
+    ],
+    routingRules: [
+      {
+        ruleId: 'rt_saas_tech',
+        issueCategory: 'technical_escalation',
+        departmentId: 'dept_tech_escalation',
+        departmentName: 'Technical Support Engineering',
+        queueName: 'Tier-2 SaaS Incident & SLA Queue',
+        priority: 'urgent',
+        isSalesLead: false,
+      },
+      {
+        ruleId: 'rt_saas_cs',
+        issueCategory: 'onboarding_and_integration',
+        departmentId: 'dept_customer_success',
+        departmentName: 'Customer Success Operations',
+        queueName: 'Enterprise Onboarding & Implementation',
+        priority: 'medium',
+        isSalesLead: false,
+      },
+      {
+        ruleId: 'rt_saas_renewal',
+        issueCategory: 'renewal_and_expansion',
+        departmentId: 'dept_customer_success',
+        departmentName: 'Customer Success Operations',
+        queueName: 'Renewal & Risk Advisory Desk',
+        priority: 'high',
+        isSalesLead: false,
+      },
+    ],
+    priorityDefinitions: DEFAULT_PRIORITIES,
+    escalationRules: [
+      {
+        ruleId: 'esc_saas_sla',
+        triggerLabel: 'Verified SLA breach or production SSO/API outage',
+        targetQueue: 'MyMark ResolveIQ — Tier-2 Engineering Handoff',
+        requiresApproval: true,
+      },
+      {
+        ruleId: 'esc_saas_churn',
+        triggerLabel: 'Explicit renewal risk or vendor replacement mention',
+        targetQueue: 'MyMark CRM — Executive Account Activity',
+        requiresApproval: true,
+      },
+    ],
+  },
+
+  healthcare: {
+    presetId: 'healthcare',
+    label: 'Healthcare & HealthTech',
+    domainSummary: 'Provider support, EHR integration, patient intake workflows, privacy/PHI compliance, and claims.',
+    terminology: {
+      customerLabel: 'Provider / Patient Account',
+      interactionLabel: 'Care / Support Interaction',
+      findingLabel: 'Clinical Ops Finding',
+      handoffLabel: 'Compliance / Ops Handoff',
+    },
+    interactionCategories: [
+      'clinical_workflow_issue',
+      'ehr_integration_support',
+      'privacy_and_consent',
+      'billing_dispute',
+      'general_review',
+    ],
+    issueCategories: [
+      'clinical_workflow_issue',
+      'ehr_integration_support',
+      'privacy_and_consent',
+      'billing_dispute',
+      'general_review',
+    ],
+    classificationRules: [
+      {
+        ruleId: 'cls_hlth_ehr',
+        category: 'ehr_integration_support',
+        displayLabel: 'EHR & Diagnostics Integration',
+        businessFunction: 'Clinical Systems Integration',
+        intentType: 'existing_issue',
+        keywords: [
+          'ehr',
+          'hl7',
+          'fhir',
+          'lab results',
+          'diagnostic report',
+          'patient portal',
+          'clinic sync',
+          'case-hlth-',
+          'appointment feed',
+        ],
+        targetDepartmentId: 'dept_clinical_systems',
+        defaultPriority: 'urgent',
+        defaultIsSalesLead: false,
+        defaultIssueHandoff: true,
+      },
+      {
+        ruleId: 'cls_hlth_workflow',
+        category: 'clinical_workflow_issue',
+        displayLabel: 'Patient Intake & Scheduling',
+        businessFunction: 'Care Coordination Operations',
+        intentType: 'existing_issue',
+        keywords: [
+          'appointment',
+          'discharge summary',
+          'referral',
+          'triage',
+          'prescription',
+          'prior authorization',
+          'telehealth',
+        ],
+        targetDepartmentId: 'dept_care_ops',
+        defaultPriority: 'high',
+        defaultIsSalesLead: false,
+        defaultIssueHandoff: true,
+      },
+      {
+        ruleId: 'cls_hlth_phi',
+        category: 'privacy_and_consent',
+        displayLabel: 'Privacy & Consent Review',
+        businessFunction: 'Healthcare Compliance & Privacy',
+        intentType: 'existing_issue',
+        keywords: ['hipaa', 'phi', 'consent form', 'wrong patient', 'medical record access', 'privacy breach'],
+        targetDepartmentId: 'dept_health_compliance',
+        defaultPriority: 'urgent',
+        defaultIsSalesLead: false,
+        defaultIssueHandoff: true,
+      },
+    ],
+    routingRules: [
+      {
+        ruleId: 'rt_hlth_ehr',
+        issueCategory: 'ehr_integration_support',
+        departmentId: 'dept_clinical_systems',
+        departmentName: 'Clinical Systems Engineering',
+        queueName: 'EHR & Diagnostic Interface Desk',
+        priority: 'urgent',
+        isSalesLead: false,
+      },
+      {
+        ruleId: 'rt_hlth_ops',
+        issueCategory: 'clinical_workflow_issue',
+        departmentId: 'dept_care_ops',
+        departmentName: 'Care Coordination Operations',
+        queueName: 'Provider & Intake Support Queue',
+        priority: 'high',
+        isSalesLead: false,
+      },
+      {
+        ruleId: 'rt_hlth_comp',
+        issueCategory: 'privacy_and_consent',
+        departmentId: 'dept_health_compliance',
+        departmentName: 'Healthcare Privacy & Compliance',
+        queueName: 'PHI Governance Review Queue',
+        priority: 'urgent',
+        isSalesLead: false,
+      },
+    ],
+    priorityDefinitions: DEFAULT_PRIORITIES,
+    escalationRules: [
+      {
+        ruleId: 'esc_hlth_phi',
+        triggerLabel: 'Potential PHI exposure or diagnostic interface failure',
+        targetQueue: 'MyMark ResolveIQ — Healthcare Compliance & Clinical Engineering',
+        requiresApproval: true,
+      },
+    ],
+  },
+
+  manufacturing: {
+    presetId: 'manufacturing',
+    label: 'Manufacturing & Industrial',
+    domainSummary: 'Equipment warranty, spare parts fulfillment, plant QA defects, and field service coordination.',
+    terminology: {
+      customerLabel: 'Plant / OEM Account',
+      interactionLabel: 'Field / Partner Interaction',
+      findingLabel: 'Quality & Service Finding',
+      handoffLabel: 'Service Handoff',
+    },
+    interactionCategories: [
+      'equipment_defect_warranty',
+      'spare_parts_fulfillment',
+      'field_service_dispatch',
+      'billing_dispute',
+      'general_review',
+    ],
+    issueCategories: ['equipment_defect_warranty', 'spare_parts_fulfillment', 'field_service_dispatch', 'general_review'],
+    classificationRules: [
+      {
+        ruleId: 'cls_mfg_defect',
+        category: 'equipment_defect_warranty',
+        displayLabel: 'Equipment Defect & Warranty',
+        businessFunction: 'Quality Assurance & Warranty Ops',
+        intentType: 'existing_issue',
+        keywords: ['calibration', 'fault code', 'warranty', 'machine stopped', 'defect batch', 'plant downtime', 'assembly line'],
+        targetDepartmentId: 'dept_mfg_quality',
+        defaultPriority: 'urgent',
+        defaultIsSalesLead: false,
+        defaultIssueHandoff: true,
+      },
+      {
+        ruleId: 'cls_mfg_parts',
+        category: 'spare_parts_fulfillment',
+        displayLabel: 'Spare Parts & Dispatch',
+        businessFunction: 'Industrial Supply & Parts',
+        intentType: 'existing_issue',
+        keywords: ['spare part', 'dispatch', 'backorder', 'purchase order', 'shipment', 'ship-mfg-'],
+        targetDepartmentId: 'dept_mfg_supply',
+        defaultPriority: 'high',
+        defaultIsSalesLead: false,
+        defaultIssueHandoff: true,
+      },
+    ],
+    routingRules: [
+      {
+        ruleId: 'rt_mfg_quality',
+        issueCategory: 'equipment_defect_warranty',
+        departmentId: 'dept_mfg_quality',
+        departmentName: 'Quality & Warranty Engineering',
+        queueName: 'Plant Downtime & Warranty Escalation',
+        priority: 'urgent',
+        isSalesLead: false,
+      },
+      {
+        ruleId: 'rt_mfg_supply',
+        issueCategory: 'spare_parts_fulfillment',
+        departmentId: 'dept_mfg_supply',
+        departmentName: 'Parts Fulfillment Operations',
+        queueName: 'OEM Parts & Logistics Desk',
+        priority: 'high',
+        isSalesLead: false,
+      },
+    ],
+    priorityDefinitions: DEFAULT_PRIORITIES,
+    escalationRules: [
+      {
+        ruleId: 'esc_mfg_downtime',
+        triggerLabel: 'Plant line stoppage or critical spare-part delay',
+        targetQueue: 'MyMark ResolveIQ — Field Service Engineering',
+        requiresApproval: true,
+      },
+    ],
+  },
+
+  banking_financial_services: {
+    presetId: 'banking_financial_services',
+    label: 'Banking & Financial Services',
+    domainSummary: 'Loan/account application support, KYC verification, billing disputes, and regulatory compliance.',
+    terminology: {
+      customerLabel: 'Customer / Account Holder',
+      interactionLabel: 'Customer Interaction',
+      findingLabel: 'Compliance-Grounded Finding',
+      handoffLabel: 'Operations Handoff',
+    },
+    interactionCategories: [
+      'application_support',
+      'billing_dispute',
+      'new_sales_inquiry',
+      'account_servicing',
+      'general_review',
+    ],
+    issueCategories: ['application_support', 'billing_dispute', 'account_servicing', 'general_review'],
+    classificationRules: [
+      {
+        ruleId: 'cls_bfs_app',
+        category: 'application_support',
+        displayLabel: 'Application Support',
+        businessFunction: 'Operations & Application Support',
+        intentType: 'existing_issue',
+        keywords: ['application', 'kyc', 'documents', 'loan', 'verification', 'app-pl-', 'underwriting', 'disbursal'],
+        targetDepartmentId: 'dept_app_support',
+        defaultPriority: 'high',
+        defaultIsSalesLead: false,
+        defaultIssueHandoff: true,
+        legacyCrmCaseCompatible: true,
+      },
+      {
+        ruleId: 'cls_bfs_servicing',
+        category: 'account_servicing',
+        displayLabel: 'Account Servicing',
+        businessFunction: 'Retail & Commercial Servicing',
+        intentType: 'follow_up',
+        keywords: ['statement', 'card replacement', 'netbanking', 'beneficiary', 'address change'],
+        targetDepartmentId: 'dept_account_servicing',
+        defaultPriority: 'medium',
+        defaultIsSalesLead: false,
+        defaultIssueHandoff: true,
+      },
+    ],
+    routingRules: [
+      {
+        ruleId: 'rt_bfs_app',
+        issueCategory: 'application_support',
+        departmentId: 'dept_app_support',
+        departmentName: 'Application Support',
+        queueName: 'Document Verification & SLA Escalation Desk',
+        priority: 'high',
+        isSalesLead: false,
+      },
+      {
+        ruleId: 'rt_bfs_servicing',
+        issueCategory: 'account_servicing',
+        departmentId: 'dept_account_servicing',
+        departmentName: 'Account Servicing',
+        queueName: 'Customer Servicing Queue',
+        priority: 'medium',
+        isSalesLead: false,
+      },
+    ],
+    priorityDefinitions: DEFAULT_PRIORITIES,
+    escalationRules: [
+      {
+        ruleId: 'esc_bfs_sla',
+        triggerLabel: 'Verified SLA breach on application verification or billing dispute',
+        targetQueue: 'MyMark ResolveIQ — Operations Escalation Desk',
+        requiresApproval: true,
+      },
+    ],
+  },
+
+  retail_ecommerce: {
+    presetId: 'retail_ecommerce',
+    label: 'Retail & E-Commerce',
+    domainSummary: 'Order fulfillment, returns/exchanges, damaged goods, loyalty inquiries, and payment issues.',
+    terminology: {
+      customerLabel: 'Shopper / Member',
+      interactionLabel: 'Order Interaction',
+      findingLabel: 'Service Finding',
+      handoffLabel: 'Fulfillment Handoff',
+    },
+    interactionCategories: ['order_fulfillment', 'returns_and_exchanges', 'billing_dispute', 'general_review'],
+    issueCategories: ['order_fulfillment', 'returns_and_exchanges', 'billing_dispute', 'general_review'],
+    classificationRules: [
+      {
+        ruleId: 'cls_ret_order',
+        category: 'order_fulfillment',
+        displayLabel: 'Order & Delivery Support',
+        businessFunction: 'Order Fulfillment Operations',
+        intentType: 'existing_issue',
+        keywords: ['delivery', 'package', 'order delayed', 'missing item', 'courier', 'tracking', 'ord-'],
+        targetDepartmentId: 'dept_retail_fulfillment',
+        defaultPriority: 'high',
+        defaultIsSalesLead: false,
+        defaultIssueHandoff: true,
+      },
+      {
+        ruleId: 'cls_ret_returns',
+        category: 'returns_and_exchanges',
+        displayLabel: 'Returns & Exchanges',
+        businessFunction: 'Reverse Logistics & Returns',
+        intentType: 'existing_issue',
+        keywords: ['return', 'exchange', 'damaged product', 'wrong size', 'replacement', 'pickup'],
+        targetDepartmentId: 'dept_retail_returns',
+        defaultPriority: 'medium',
+        defaultIsSalesLead: false,
+        defaultIssueHandoff: true,
+      },
+    ],
+    routingRules: [
+      {
+        ruleId: 'rt_ret_order',
+        issueCategory: 'order_fulfillment',
+        departmentId: 'dept_retail_fulfillment',
+        departmentName: 'Fulfillment Operations',
+        queueName: 'Order Exception & Carrier Desk',
+        priority: 'high',
+        isSalesLead: false,
+      },
+      {
+        ruleId: 'rt_ret_returns',
+        issueCategory: 'returns_and_exchanges',
+        departmentId: 'dept_retail_returns',
+        departmentName: 'Returns & Quality Desk',
+        queueName: 'Returns Processing Queue',
+        priority: 'medium',
+        isSalesLead: false,
+      },
+    ],
+    priorityDefinitions: DEFAULT_PRIORITIES,
+    escalationRules: [
+      {
+        ruleId: 'esc_ret_damaged',
+        triggerLabel: 'Repeated delivery failure or damaged high-value shipment',
+        targetQueue: 'MyMark ResolveIQ — Fulfillment Escalations',
+        requiresApproval: true,
+      },
+    ],
+  },
+
+  logistics: {
+    presetId: 'logistics',
+    label: 'Logistics & Supply Chain',
+    domainSummary: 'Freight exceptions, customs clearance delays, cold-chain excursions, and carrier SLA breaches.',
+    terminology: {
+      customerLabel: 'Shipper / Consignee',
+      interactionLabel: 'Shipment Interaction',
+      findingLabel: 'Supply Chain Finding',
+      handoffLabel: 'Dispatch Handoff',
+    },
+    interactionCategories: ['shipment_exception', 'customs_and_documentation', 'billing_dispute', 'general_review'],
+    issueCategories: ['shipment_exception', 'customs_and_documentation', 'billing_dispute', 'general_review'],
+    classificationRules: [
+      {
+        ruleId: 'cls_log_ship',
+        category: 'shipment_exception',
+        displayLabel: 'Shipment & Freight Exception',
+        businessFunction: 'Freight Control Tower',
+        intentType: 'existing_issue',
+        keywords: [
+          'shipment',
+          'consignment',
+          'freight',
+          'container',
+          'cold chain',
+          'temperature excursion',
+          'warehouse hold',
+          'delayed truck',
+          'ship-mfg-',
+          'waybill',
+        ],
+        targetDepartmentId: 'dept_control_tower',
+        defaultPriority: 'urgent',
+        defaultIsSalesLead: false,
+        defaultIssueHandoff: true,
+      },
+      {
+        ruleId: 'cls_log_customs',
+        category: 'customs_and_documentation',
+        displayLabel: 'Customs & Trade Documentation',
+        businessFunction: 'Trade Compliance & Brokerage',
+        intentType: 'existing_issue',
+        keywords: ['customs', 'bill of lading', 'commercial invoice', 'hs code', 'port clearance', 'duty'],
+        targetDepartmentId: 'dept_trade_compliance',
+        defaultPriority: 'high',
+        defaultIsSalesLead: false,
+        defaultIssueHandoff: true,
+      },
+    ],
+    routingRules: [
+      {
+        ruleId: 'rt_log_ship',
+        issueCategory: 'shipment_exception',
+        departmentId: 'dept_control_tower',
+        departmentName: 'Freight Control Tower',
+        queueName: 'Priority Shipment Exception Queue',
+        priority: 'urgent',
+        isSalesLead: false,
+      },
+      {
+        ruleId: 'rt_log_customs',
+        issueCategory: 'customs_and_documentation',
+        departmentId: 'dept_trade_compliance',
+        departmentName: 'Trade & Customs Brokerage',
+        queueName: 'Customs Clearance Desk',
+        priority: 'high',
+        isSalesLead: false,
+      },
+    ],
+    priorityDefinitions: DEFAULT_PRIORITIES,
+    escalationRules: [
+      {
+        ruleId: 'esc_log_sla',
+        triggerLabel: 'Cold-chain breach or transit SLA missed beyond 12 hours',
+        targetQueue: 'MyMark ResolveIQ — Control Tower Exception',
+        requiresApproval: true,
+      },
+    ],
+  },
+
+  telecommunications: {
+    presetId: 'telecommunications',
+    label: 'Telecommunications',
+    domainSummary: 'Network outages, fiber provisioning, roaming/billing disputes, and enterprise SLA compliance.',
+    terminology: {
+      customerLabel: 'Subscriber / Enterprise Account',
+      interactionLabel: 'Service Interaction',
+      findingLabel: 'Network Ops Finding',
+      handoffLabel: 'NOC Handoff',
+    },
+    interactionCategories: ['network_outage', 'provisioning_request', 'billing_dispute', 'general_review'],
+    issueCategories: ['network_outage', 'provisioning_request', 'billing_dispute', 'general_review'],
+    classificationRules: [
+      {
+        ruleId: 'cls_tel_outage',
+        category: 'network_outage',
+        displayLabel: 'Network & Connectivity Incident',
+        businessFunction: 'Network Operations Center (NOC)',
+        intentType: 'existing_issue',
+        keywords: ['fiber cut', 'packet loss', 'no signal', 'circuit down', 'broadband outage', 'mpls', 'roaming'],
+        targetDepartmentId: 'dept_noc',
+        defaultPriority: 'urgent',
+        defaultIsSalesLead: false,
+        defaultIssueHandoff: true,
+      },
+      {
+        ruleId: 'cls_tel_prov',
+        category: 'provisioning_request',
+        displayLabel: 'Line & SIM Provisioning',
+        businessFunction: 'Service Provisioning',
+        intentType: 'follow_up',
+        keywords: ['sim activation', 'porting', 'new circuit', 'static ip', 'bandwidth upgrade'],
+        targetDepartmentId: 'dept_provisioning',
+        defaultPriority: 'medium',
+        defaultIsSalesLead: false,
+        defaultIssueHandoff: true,
+      },
+    ],
+    routingRules: [
+      {
+        ruleId: 'rt_tel_outage',
+        issueCategory: 'network_outage',
+        departmentId: 'dept_noc',
+        departmentName: 'Network Operations Center',
+        queueName: 'Enterprise Circuit Incident Queue',
+        priority: 'urgent',
+        isSalesLead: false,
+      },
+      {
+        ruleId: 'rt_tel_prov',
+        issueCategory: 'provisioning_request',
+        departmentId: 'dept_provisioning',
+        departmentName: 'Service Provisioning',
+        queueName: 'Circuit & Activation Desk',
+        priority: 'medium',
+        isSalesLead: false,
+      },
+    ],
+    priorityDefinitions: DEFAULT_PRIORITIES,
+    escalationRules: [
+      {
+        ruleId: 'esc_tel_noc',
+        triggerLabel: 'Enterprise circuit outage or packet loss above SLA threshold',
+        targetQueue: 'MyMark ResolveIQ — NOC Escalation',
+        requiresApproval: true,
+      },
+    ],
+  },
+
+  professional_services: {
+    presetId: 'professional_services',
+    label: 'Professional Services',
+    domainSummary: 'Client engagements, deliverable milestones, SOW change requests, and retainer billing.',
+    terminology: {
+      customerLabel: 'Client Organization',
+      interactionLabel: 'Client Interaction',
+      findingLabel: 'Engagement Finding',
+      handoffLabel: 'Practice Handoff',
+    },
+    interactionCategories: ['deliverable_escalation', 'scope_change_request', 'billing_dispute', 'general_review'],
+    issueCategories: ['deliverable_escalation', 'scope_change_request', 'billing_dispute', 'general_review'],
+    classificationRules: [
+      {
+        ruleId: 'cls_ps_deliv',
+        category: 'deliverable_escalation',
+        displayLabel: 'Deliverable & Milestone Escalation',
+        businessFunction: 'Engagement Delivery Practice',
+        intentType: 'existing_issue',
+        keywords: ['milestone', 'deliverable', 'sow', 'audit report', 'deadline slipped', 'partner review', 'engagement'],
+        targetDepartmentId: 'dept_engagement_delivery',
+        defaultPriority: 'high',
+        defaultIsSalesLead: false,
+        defaultIssueHandoff: true,
+      },
+      {
+        ruleId: 'cls_ps_scope',
+        category: 'scope_change_request',
+        displayLabel: 'Scope & SOW Change Request',
+        businessFunction: 'Commercial & Practice Operations',
+        intentType: 'new_request',
+        keywords: ['change order', 'add workstream', 'extend retainer', 'additional hours', 'sow amendment'],
+        targetDepartmentId: 'dept_practice_ops',
+        defaultPriority: 'medium',
+        defaultIsSalesLead: true,
+        defaultIssueHandoff: false,
+      },
+    ],
+    routingRules: [
+      {
+        ruleId: 'rt_ps_deliv',
+        issueCategory: 'deliverable_escalation',
+        departmentId: 'dept_engagement_delivery',
+        departmentName: 'Engagement Delivery Practice',
+        queueName: 'Client Milestone Escalation Queue',
+        priority: 'high',
+        isSalesLead: false,
+      },
+      {
+        ruleId: 'rt_ps_scope',
+        issueCategory: 'scope_change_request',
+        departmentId: 'dept_practice_ops',
+        departmentName: 'Practice Operations',
+        queueName: 'SOW & Commercial Advisory Queue',
+        priority: 'medium',
+        isSalesLead: true,
+      },
+    ],
+    priorityDefinitions: DEFAULT_PRIORITIES,
+    escalationRules: [
+      {
+        ruleId: 'esc_ps_milestone',
+        triggerLabel: 'Missed client deliverable date or partner escalation request',
+        targetQueue: 'MyMark ResolveIQ — Engagement Risk Queue',
+        requiresApproval: true,
+      },
+    ],
+  },
+};
+
+export function listIndustryPresetsSummary(): {
+  presetId: IndustryPresetId;
+  label: string;
+  domainSummary: string;
+}[] {
+  return Object.values(INDUSTRY_PRESETS).map((p) => ({
+    presetId: p.presetId,
+    label: p.label,
+    domainSummary: p.domainSummary,
+  }));
+}
+
+export function buildTenantConfigForIndustry(
+  tenantId: string,
+  presetId: IndustryPresetId = 'enterprise_saas',
+  overrides?: Partial<TenantConfig>
+): TenantConfig {
+  const preset = INDUSTRY_PRESETS[presetId] ?? INDUSTRY_PRESETS.enterprise_saas;
+
+  // Combine industry-specific rules first, followed by universal compatibility rules
+  // without duplicating category keys.
+  const seenCategories = new Set(preset.classificationRules.map((r) => r.category));
+  const mergedClassificationRules: ClassificationRule[] = [
+    ...preset.classificationRules,
+    ...UNIVERSAL_COMPATIBILITY_CLASSIFICATION_RULES.filter((r) => !seenCategories.has(r.category)),
+  ];
+
+  const seenRoutingCats = new Set(preset.routingRules.map((r) => r.issueCategory));
+  const mergedRoutingRules: RoutingRule[] = [
+    ...preset.routingRules,
+    ...UNIVERSAL_COMPATIBILITY_ROUTING_RULES.filter((r) => !seenRoutingCats.has(r.issueCategory)),
+  ];
+
+  const mergedTaxonomy = Array.from(
+    new Set([
+      ...preset.interactionCategories,
+      'billing_dispute',
+      'new_sales_inquiry',
+      'general_review',
+    ])
+  );
+
+  return {
+    tenantId,
+    organizationName: overrides?.organizationName ?? 'MyMark Enterprise Workspace',
+    industryPresetId: preset.presetId,
+    industryDomain: overrides?.industryDomain ?? preset.label,
+    terminology: overrides?.terminology ?? { ...preset.terminology },
+    reportingLanguage: overrides?.reportingLanguage ?? 'en',
+    taxonomyCategories: overrides?.taxonomyCategories ?? mergedTaxonomy,
+    interactionCategories: overrides?.interactionCategories ?? [...preset.interactionCategories],
+    issueCategories: overrides?.issueCategories ?? [...preset.issueCategories],
+    classificationRules: overrides?.classificationRules ?? mergedClassificationRules,
+    routingRules: overrides?.routingRules ?? mergedRoutingRules,
+    priorityDefinitions: overrides?.priorityDefinitions ?? [...preset.priorityDefinitions],
+    escalationRules: overrides?.escalationRules ?? [...preset.escalationRules],
+    policyPrecedenceOrder: overrides?.policyPrecedenceOrder ?? [
+      'regulatory',
+      'corporate_policy',
+      'business_unit',
+      'product_rule',
+      'department_sop',
+      'local_workflow',
+    ],
+    retentionDays: overrides?.retentionDays ?? 365,
+    minCohortSize: overrides?.minCohortSize ?? 5,
+    workflowSettings: overrides?.workflowSettings ?? {
+      requireApprovalForCrmPublication: true,
+      requireApprovalForResolveIqHandoff: true,
+      flagUnknownCategoryForHumanReview: true,
+      strictVerifiedIdCorrelation: true,
+    },
+    webhookSecretConfigured: overrides?.webhookSecretConfigured ?? true,
+    updatedAt: new Date().toISOString(),
+  };
+}
