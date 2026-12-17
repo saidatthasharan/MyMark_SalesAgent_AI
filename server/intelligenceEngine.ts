@@ -1150,8 +1150,9 @@ export async function runPostInteractionAnalysis(params: {
       payloadPreview: {
         blocked: true,
         policyCitation: policyDocIds,
+        evidenceIds: selectEvidenceForAction(combinedLower.includes('refund') || combinedLower.includes('credit') ? 'approve_credit_or_refund' : 'issue_financial_commitment'),
       },
-      evidenceIds,
+      evidenceIds: selectEvidenceForAction(combinedLower.includes('refund') || combinedLower.includes('credit') ? 'approve_credit_or_refund' : 'issue_financial_commitment'),
       policyDocIds,
     });
   }
