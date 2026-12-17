@@ -30,8 +30,8 @@ describe('FileSystemCiRepository durable lifecycle', () => {
   it('recovers workspace after constructing a fresh repository instance', () => {
     const directory = tempDirectory();
     const firstProcess = new FileSystemCiRepository(directory);
-    const records = workspace('Tenant Alpha');
-    firstProcess.setTenantRecords('tenant-alpha', records);
+    firstProcess.setTenantRecords('tenant-alpha', workspace('Tenant Alpha'));
+    const records = firstProcess.getTenantRecords('tenant-alpha')!;
     records.interactions.set('interaction-1', { interactionId: 'interaction-1', duplicateAttemptsBlocked: 0 } as TenantWorkspaceRecords['interactions'] extends Map<string, infer V> ? V : never);
     records.idempotencyIndex.set('idem-1', 'interaction-1');
     records.auditLogs.push({ auditId: 'audit-1' } as TenantWorkspaceRecords['auditLogs'][number]);
