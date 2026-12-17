@@ -852,6 +852,41 @@ export async function runPostInteractionAnalysis(params: {
   // Build governed proposed actions clearly distinguishing Internal Review,
   // MyMark CRM Activity Publication, MyMark ResolveIQ Issue Handoff, and Restricted Blocks
   const evidenceIds = evidenceIndex.slice(0, 5).map((e) => e.evidenceId);
+  const selectEvidenceForAction = (actionType: string): string[] => {
+    const transcript = (pattern: RegExp) => evidenceIndex
+      .filter((e) => e.sourceType === 'transcript_segment' && pattern.test(e.quote))
+      .slice(0, 2)
+      .map((e) => e.evidenceId);
+    const policy = (pattern: RegExp) => evidenceIndex
+      .filter((e) => e.sourceType === 'policy_clause' && pattern.test(e.quote))
+      .slice(0, 2)
+      .map((e) => e.evidenceId);
+    const erp = evidenceIndex.filter((e) => e.sourceType === 'erp_record').slice(0, 2).map((e) => e.evidenceId);
+    const crm = evidenceIndex.filter((e) => e.sourceType === 'crm_record').slice(0, 1).map((e) => e.evidenceId);
+    let selected: string[] = [];
+    switch (actionType) {
+      case 'assign_review_queue':
+        selected = policy(/conflict|precedence|review/i);
+        break;
+      case 'publish_crm_activity':
+        selected = [...transcript(/renewal|churn|customer|frustrat|request|sentiment|risk/i), ...crm];
+        break;
+      case 'handoff_resolveiq_issue':
+      case 'create_sandbox_crm_case':
+        selected = [...erp, ...transcript(/outage|broken|blocked|urgent|delay|issue|incident|SLA/i), ...policy(/SLA|incident|service target/i)];
+        break;
+      case 'issue_financial_commitment':
+      case 'approve_credit_or_refund':
+      case 'issue_refund':
+      case 'approve_loan':
+        selected = [...transcript(/refund|credit|waive|financial|charged twice|invoice/i), ...policy(/refund|credit|financial|restricted/i)];
+        break;
+      default:
+        selected = transcript(/need|please|request|will|update|issue/i);
+    }
+    const unique = [...new Set(selected)];
+    return unique.length ? unique : evidenceIds;
+  };
   const policyDocIds = routingDecision.appliedPolicyDocIds;
   const proposedActions: ProposedAction[] = [];
 
@@ -881,7 +916,7 @@ export async function runPostInteractionAnalysis(params: {
         departmentId: routingDecision.departmentId,
         priority: routingDecision.priority,
       },
-      evidenceIds,
+      evidenceIds: selectEvidenceForAction('assign_review_queue'),
       policyDocIds,
     });
   }
@@ -987,10 +1022,10 @@ export async function runPostInteractionAnalysis(params: {
             : 'interaction_summary',
         subject: brief.headline,
         sentiment: sentiment.label,
-        evidenceIds,
+        evidenceIds: selectEvidenceForAction('create_internal_summary'),
         isSandbox: true,
       },
-      evidenceIds,
+      evidenceIds: selectEvidenceForAction('create_internal_summary'),
       policyDocIds,
     });
   }
@@ -1030,11 +1065,11 @@ export async function runPostInteractionAnalysis(params: {
         assignedQueue: routingDecision.queueName,
         priority: classification.urgency,
         slaTargetHours: policyEvaluation.slaTargetHours,
-        evidenceIds,
+        evidenceIds: selectEvidenceForAction('handoff_resolveiq_issue'),
         policyDocIds,
         isSandbox: true,
       },
-      evidenceIds,
+      evidenceIds: selectEvidenceForAction('handoff_resolveiq_issue'),
       policyDocIds,
     });
   }
@@ -1072,7 +1107,7 @@ export async function runPostInteractionAnalysis(params: {
         subject: brief.headline,
         isSandbox: true,
       },
-      evidenceIds,
+      evidenceIds: selectEvidenceForAction('create_sandbox_crm_case'),
       policyDocIds,
     });
   }
