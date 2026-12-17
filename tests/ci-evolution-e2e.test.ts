@@ -59,7 +59,7 @@ describe('MyMark Conversation Intelligence — MVP Evolution Acceptance & Regres
           applicationId: 'SUB-SAAS-2026-7710',
         },
         rawTranscript: [
-          'Customer: Our production SSO login on SUB-SAAS-2026-7710 has been down for 11 hours. This outage is blocking 240 engineers and is unacceptable — we need an urgent fix by today EOD.',
+          'Customer: Our production SSO login on SUB-SAAS-2026-7710 has been down for 11 hours. This outage is blocking 240 engineers and is unacceptable — we need an urgent fix by today EOD, otherwise we may reconsider renewal.',
           'Agent: Acknowledged Priya. I am escalating SUB-SAAS-2026-7710 to Tier-2 Support Engineering and will follow up within 2 hours.',
         ].join('\n'),
         autoAnalyse: false,
@@ -99,6 +99,7 @@ describe('MyMark Conversation Intelligence — MVP Evolution Acceptance & Regres
     expect(analysis.commitments.some((c) => c.requestedDeadline)).toBe(true);
     expect(analysis.commitments.some((c) => c.commitmentType === 'customer_requested_deadline' && c.obligatedParty === 'company' && c.promisedBy === 'company')).toBe(true);
     expect(analysis.identifiedRisks?.some((risk) => risk.riskType === 'sla_breach' && risk.severity === 'critical' && risk.evidenceIds.length > 0)).toBe(true);
+    expect(analysis.identifiedRisks?.some((risk) => risk.riskType === 'renewal_churn_risk' && risk.severity === 'high' && risk.evidenceIds.length > 0)).toBe(true);
     expect(analysis.evidenceVerificationPassed).toBe(true);
     expect(analysis.evidenceReferences.some((e) => e.classification === 'customer_stated')).toBe(true);
     expect(analysis.evidenceReferences.some((e) => e.classification === 'agent_stated')).toBe(true);
