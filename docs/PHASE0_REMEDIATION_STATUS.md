@@ -1,0 +1,45 @@
+# Conversation Intelligence — Phase 0 Remediation Status
+
+## Release intent
+
+Close the immediate correctness and trust defects before expanding integrations. Keep CRM and ResolveIQ live production API/OAuth work deferred until contracts and credentials are supplied. Preserve legacy Sales Agent and MCI modules while remediation proceeds.
+
+## Changes implemented on this branch
+
+- Confirmed SLA breaches now produce a first-class compliance outcome and require human review. The Business Rules table renders an SLA breach outcome rather than marking the interaction as followed.
+- Added an evidence-backed `IdentifiedRisk` model to analysis output. The analysis engine now evaluates configured escalation rules for verified SLA breaches and renewal/retention risk, and uses high/critical risks to trigger human review.
+- Separated customer-requested deadlines from customer promises. A customer request for a deadline is represented as a company obligation requested by the customer; a customer's own promise to provide a document remains customer-owned.
+- Proposed actions select causal evidence by action purpose (review queue, internal brief, CRM activity, ResolveIQ handoff, CRM case, and triage/routing), instead of attaching the same first five citations indiscriminately.
+- Review-count helper includes both review-required and ready-for-review states so dashboard and row status semantics align.
+- Customer Pulse missed-commitments subtext describes missed deadlines/service commitments instead of policy gaps.
+- Sandbox Preview state is restored after browser reload and cleared when a Firebase user signs in or the user explicitly exits.
+- Webhook connector status depends on a configured signing secret; no configured state is presented as connected, and the notes distinguish configuration from provider delivery verification.
+- Gemini model IDs are centrally configurable through deployment environment settings. Primary/fallback empty responses and failures emit structured model-router logs.
+- Firestore restricted-action rules now align with the domain model: approval state `blocked`, persisted action status `blocked_restricted`; restricted records cannot be elevated to an executable state by an update.
+
+## Showcase and evaluation assets
+
+- `demo/ci-showcase-pack.json`: eight coherent customer operations scenarios across SaaS, procurement, healthcare, logistics, financial services, onboarding, customer feedback, and identity review.
+- `tests/fixtures/ci-phase0-regression-cases.json`: thirteen acceptance cases covering the Phase 0 concerns and Phase 1 durability gates.
+
+The pack is a curated data asset. It is not yet wired into a one-click seed/import control.
+
+## Still open — must not be marked released yet
+
+1. Execute a build, typecheck, unit suite, Firestore rules suite, and browser smoke tests on this exact branch/PR head. GitHub CI evidence has not yet been observed.
+2. Turn the JSON acceptance cases into executable regression tests; include action-specific evidence and risk assertions.
+3. Add actual English translation/normalization for Telugu, Hindi, Tamil, Kannada, Malayalam and code-mixed transcript segments while retaining original text and redacted text. The existing language detector alone does not supply translations.
+4. Migrate `CiRepository`, tenant memberships, handoffs and webhook replay state from process memory to durable tenant-scoped storage. Confirm secret management and tenant isolation before enabling persistence.
+5. Verify the Firestore rules test harness and run the restricted-action rules against the persisted schema. Rules changes in this branch are not deployed to Firebase.
+6. Add the showcase pack to an app import/seed workflow, with a resettable, isolated workspace and no accidental writes to a live customer environment.
+
+## Deferred by design
+
+- Live MyMark CRM production API/OAuth.
+- Live MyMark ResolveIQ production API/OAuth.
+- Removal of legacy Sales Agent / MCI modules.
+- Multi-region Redis and analytics warehousing.
+
+## Release gate
+
+This branch is remediation work in review. Do not describe it as production-ready until the open items above are closed and test evidence is attached to the release.
