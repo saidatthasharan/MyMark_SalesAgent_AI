@@ -494,10 +494,18 @@ export function evaluatePoliciesForInteraction(params: {
       reason: s.reason === 'draft_unapproved' ? 'draft' : s.reason,
     }));
 
-  const requiresHumanReview = conflicts.length > 0 || policyGapDetected;
+  const complianceStatus = slaBreachedConfirmed
+    ? 'sla_breached'
+    : conflicts.length > 0
+      ? 'conflict_detected'
+      : policyGapDetected
+        ? 'policy_gap'
+        : 'compliant';
+  const requiresHumanReview = conflicts.length > 0 || policyGapDetected || slaBreachedConfirmed;
 
   return {
     appliedPolicies,
+    complianceStatus,
     skippedPolicies,
     skippedNonActivePolicies,
     conflicts,

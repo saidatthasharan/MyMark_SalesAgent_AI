@@ -26,9 +26,78 @@ import {
 } from '../src/types/ci';
 import { classifyInteractionFromConfig, ClassificationOutcome } from './classificationService';
 import { computeIdempotencyKey } from './security';
+import { CI_MODEL_CONFIG, logModelFallback } from './modelConfig';
 
-const GEMINI_PRIMARY_MODEL = 'gemini-4-hydrogen';
-const GEMINI_FALLBACK_MODEL = 'gemini-2.5-flash';
+const GEMINI_PRIMARY_MODEL = CI_MODEL_CONFIG.primary;
+const GEMINI_FALLBACK_MODEL = CI_MODEL_CONFIG.fallback;
+
+async function populateEnglishTranscriptTranslations(interaction: CompletedInteraction): Promise<void> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY' || process.env.CI_DISABLE_LLM === 'true') return;
+
+  const targets = interaction.segments
+    .filter((segment) =>
+      !segment.translationText &&
+      (segment.detectedLanguage !== 'en' || segment.communicationStyle !== 'english')
+    )
+    .slice(0, 24);
+  if (targets.length === 0) return;
+
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+  const payload = targets.map((segment) => ({
+    segmentId: segment.segmentId,
+    language: segment.detectedLanguage,
+    style: segment.communicationStyle,
+    text: segment.redactedText,
+  }));
+  const prompt = [
+    'Translate each post-call transcript segment into clear, faithful business English.',
+    'Preserve meaning, names, product terms, identifiers, dates, urgency and speaker intent.',
+    'For Telugu/Hindi/Tamil/Kannada/Malayalam code-mixed romanized speech, interpret the mixed-language phrase naturally.',
+    'Do not infer facts that are not in the segment. Keep the original text unchanged.',
+    'Return JSON only in this shape: {"translations":[{"segmentId":"...","translationText":"...","normalizedText":"..."}]}.',
+    JSON.stringify(payload),
+  ].join('\n');
+
+  const request = async (model: string) => {
+    const response = await ai.models.generateContent({
+      model,
+      contents: prompt,
+      config: {
+        responseMimeType: 'application/json',
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      },
+    });
+    const raw = response.text?.trim();
+    if (!raw) throw new Error('Translation model returned an empty response');
+    const parsed = JSON.parse(raw.replace(/^\`\`\`(?:json)?\s*/i, '').replace(/\`\`\`$/,''));
+    if (!Array.isArray(parsed.translations)) throw new Error('Translation response schema was invalid');
+    const byId = new Map<string, { translationText?: string; normalizedText?: string }>(
+      parsed.translations.map((item: { segmentId: string; translationText?: string; normalizedText?: string }) => [item.segmentId, item] as const)
+    );
+    for (const segment of targets) {
+      const translated = byId.get(segment.segmentId);
+      if (translated?.translationText?.trim()) {
+        segment.translationText = translated.translationText.trim().slice(0, 4000);
+        segment.normalizedText = (translated.normalizedText || translated.translationText).trim().slice(0, 4000);
+      }
+    }
+  };
+
+  try {
+    await request(CI_MODEL_CONFIG.primary);
+  } catch (primaryError) {
+    logModelFallback({ event: 'primary_model_failed', model: CI_MODEL_CONFIG.primary, error: primaryError });
+    try {
+      await request(CI_MODEL_CONFIG.fallback);
+    } catch (fallbackError) {
+      logModelFallback({ event: 'fallback_model_failed', model: CI_MODEL_CONFIG.fallback, error: fallbackError });
+    }
+  }
+}
 
 function buildMultilingualSummary(
   interaction: CompletedInteraction,
@@ -310,11 +379,17 @@ function extractDimensionsAndCommitments(
 
       const deadlineMatch = text.match(deadlinePattern);
       if (deadlineMatch) {
+        const isCustomerPromise = /\b(i(?:'ll| will)|we(?:'ll| will)|will send|will provide|will submit|will share)\b/i.test(text) && /\b(po|document|certificate|details|file|information|form)\b/i.test(text);
         commitments.push({
           commitmentId: `cmt_req_${seg.segmentId}`,
-          description: `Customer requested resolution/update (${deadlineMatch[0]})`,
-          promisedBy: 'customer',
-          ownerName: interaction.correlation.crmRecord?.accountOwner,
+          description: isCustomerPromise
+            ? `Customer committed to provide information (${deadlineMatch[0]})`
+            : `Customer requested resolution/update (${deadlineMatch[0]})`,
+          promisedBy: isCustomerPromise ? 'customer' : 'company',
+          commitmentType: isCustomerPromise ? 'customer_promise' : 'customer_requested_deadline',
+          obligatedParty: isCustomerPromise ? 'customer' : 'company',
+          requestedBy: 'customer',
+          ownerName: isCustomerPromise ? undefined : interaction.correlation.crmRecord?.accountOwner,
           requestedDeadline: deadlineMatch[0],
           status: 'open',
           classification: 'customer_stated',
@@ -594,8 +669,10 @@ Rules:
     if (text && text.length > 25) {
       return { summary: text, modelUsed: GEMINI_PRIMARY_MODEL };
     }
-  } catch {
-    // Fallback to gemini-2.5-flash on transient 503/overload
+    logModelFallback({ event: 'primary_model_empty', model: GEMINI_PRIMARY_MODEL });
+  } catch (error) {
+    logModelFallback({ event: 'primary_model_failed', model: GEMINI_PRIMARY_MODEL, error });
+    // Continue to the configured fallback model after a primary model failure.
   }
 
   try {
@@ -608,7 +685,9 @@ Rules:
     if (text && text.length > 25) {
       return { summary: text, modelUsed: GEMINI_FALLBACK_MODEL };
     }
-  } catch {
+    logModelFallback({ event: 'fallback_model_empty', model: GEMINI_FALLBACK_MODEL });
+  } catch (error) {
+    logModelFallback({ event: 'fallback_model_failed', model: GEMINI_FALLBACK_MODEL, error });
     return null;
   }
 
@@ -622,6 +701,7 @@ export async function runPostInteractionAnalysis(params: {
   classification?: ClassificationOutcome;
 }): Promise<{ analysis: InteractionAnalysis; proposedActions: ProposedAction[] }> {
   const { interaction, tenantConfig, policyEvaluation } = params;
+  await populateEnglishTranscriptTranslations(interaction);
   const multilingual = buildMultilingualSummary(interaction, tenantConfig.reportingLanguage);
 
   const classification =
@@ -679,6 +759,55 @@ export async function runPostInteractionAnalysis(params: {
     complianceObservations.push(`Policy conflict (${conflict.resolutionStatus}): ${conflict.detail}`);
   }
 
+  const identifiedRisks: NonNullable<InteractionAnalysis['identifiedRisks']> = [];
+  if (policyEvaluation.slaBreachedConfirmed) {
+    const erpBreach = interaction.correlation.erpRecords.find((record) => record.slaBreached);
+    const transcriptEvidence = interaction.segments.find((seg) => /\b(outage|broken|blocked|urgent|breach|down|failed)\b/i.test(seg.redactedText));
+    const evidenceIds = [
+      ...(erpBreach ? [`EV-ERP-${erpBreach.recordId.toUpperCase()}`] : []),
+      ...(transcriptEvidence ? [`EV-${transcriptEvidence.segmentId.toUpperCase()}`] : []),
+      ...evidenceIndex.filter((e) => e.sourceType === 'policy_clause' && /sla/i.test(e.quote)).slice(0, 1).map((e) => e.evidenceId),
+    ];
+    identifiedRisks.push({
+      riskId: `risk_sla_${interaction.interactionId}`,
+      riskType: 'sla_breach',
+      severity: 'critical',
+      title: 'Confirmed service-level breach',
+      description: erpBreach
+        ? `${erpBreach.productName} exceeded its ${erpBreach.promisedSlaHours}h SLA; elapsed ${erpBreach.elapsedHours}h.`
+        : `A confirmed SLA breach requires immediate human review${policyEvaluation.slaTargetHours ? ` against the ${policyEvaluation.slaTargetHours}h target` : ''}.`,
+      evidenceIds,
+      targetQueue: tenantConfig.escalationRules.find((rule) => /sla|production|outage/i.test(rule.triggerLabel))?.targetQueue,
+      requiresHumanReview: true,
+    });
+  }
+  const renewalEvidence = interaction.segments.filter((seg) => /\b(renewal|renew|churn|cancel|switch vendor|vendor replacement|reconsider|warna.*risk|risk.*renewal)\b/i.test(seg.redactedText));
+  const churnRule = tenantConfig.escalationRules.find((rule) => /renewal|churn|vendor replacement/i.test(rule.triggerLabel));
+  if (renewalEvidence.length > 0 && churnRule) {
+    identifiedRisks.push({
+      riskId: `risk_renewal_${interaction.interactionId}`,
+      riskType: 'renewal_churn_risk',
+      severity: 'high',
+      title: 'Customer renewal or retention risk',
+      description: `Customer language indicates renewal or vendor-replacement risk. Route to ${churnRule.targetQueue}.`,
+      evidenceIds: renewalEvidence.map((seg) => `EV-${seg.segmentId.toUpperCase()}`),
+      targetQueue: churnRule.targetQueue,
+      requiresHumanReview: churnRule.requiresApproval,
+    });
+  }
+  const urgentEvidence = interaction.segments.filter((seg) => /\b(urgent|immediately|asap|today eod|production outage|240 engineers blocked)\b/i.test(seg.redactedText));
+  if (classification.urgency === 'urgent' && urgentEvidence.length > 0 && !policyEvaluation.slaBreachedConfirmed) {
+    identifiedRisks.push({
+      riskId: `risk_urgent_${interaction.interactionId}`,
+      riskType: 'urgent_incident',
+      severity: 'high',
+      title: 'Urgent operational incident',
+      description: 'The transcript contains urgent customer-impact language and requires a human operational review.',
+      evidenceIds: urgentEvidence.map((seg) => `EV-${seg.segmentId.toUpperCase()}`),
+      requiresHumanReview: true,
+    });
+  }
+
   const hasUnresolvedConflict = policyEvaluation.conflicts.some(
     (c) => c.resolutionStatus === 'unresolved_requires_human_review'
   );
@@ -688,6 +817,8 @@ export async function runPostInteractionAnalysis(params: {
     hasUnresolvedConflict ||
     hasAnyPolicyConflict ||
     policyEvaluation.policyGapDetected ||
+    policyEvaluation.requiresHumanReview ||
+    (identifiedRisks ?? []).some((risk) => risk.requiresHumanReview && (risk.severity === 'high' || risk.severity === 'critical')) ||
     classification.isAmbiguousCategory ||
     classification.humanReviewRequired ||
     multilingual.lowConfidenceSegments.length > 0;
@@ -790,6 +921,41 @@ export async function runPostInteractionAnalysis(params: {
   // Build governed proposed actions clearly distinguishing Internal Review,
   // MyMark CRM Activity Publication, MyMark ResolveIQ Issue Handoff, and Restricted Blocks
   const evidenceIds = evidenceIndex.slice(0, 5).map((e) => e.evidenceId);
+  const selectEvidenceForAction = (actionType: string): string[] => {
+    const transcript = (pattern: RegExp) => evidenceIndex
+      .filter((e) => e.sourceType === 'transcript_segment' && pattern.test(e.quote))
+      .slice(0, 2)
+      .map((e) => e.evidenceId);
+    const policy = (pattern: RegExp) => evidenceIndex
+      .filter((e) => e.sourceType === 'policy_clause' && pattern.test(e.quote))
+      .slice(0, 2)
+      .map((e) => e.evidenceId);
+    const erp = evidenceIndex.filter((e) => e.sourceType === 'erp_record').slice(0, 2).map((e) => e.evidenceId);
+    const crm = evidenceIndex.filter((e) => e.sourceType === 'crm_record').slice(0, 1).map((e) => e.evidenceId);
+    let selected: string[] = [];
+    switch (actionType) {
+      case 'assign_review_queue':
+        selected = policy(/conflict|precedence|review/i);
+        break;
+      case 'publish_crm_activity':
+        selected = [...transcript(/renewal|churn|customer|frustrat|request|sentiment|risk/i), ...crm];
+        break;
+      case 'handoff_resolveiq_issue':
+      case 'create_sandbox_crm_case':
+        selected = [...erp, ...transcript(/outage|broken|blocked|urgent|delay|issue|incident|SLA/i), ...policy(/SLA|incident|service target/i)];
+        break;
+      case 'issue_financial_commitment':
+      case 'approve_credit_or_refund':
+      case 'issue_refund':
+      case 'approve_loan':
+        selected = [...transcript(/refund|credit|waive|financial|charged twice|invoice/i), ...policy(/refund|credit|financial|restricted/i)];
+        break;
+      default:
+        selected = transcript(/need|please|request|will|update|issue/i);
+    }
+    const unique = [...new Set(selected)];
+    return unique.length ? unique : evidenceIds;
+  };
   const policyDocIds = routingDecision.appliedPolicyDocIds;
   const proposedActions: ProposedAction[] = [];
 
@@ -819,7 +985,7 @@ export async function runPostInteractionAnalysis(params: {
         departmentId: routingDecision.departmentId,
         priority: routingDecision.priority,
       },
-      evidenceIds,
+      evidenceIds: selectEvidenceForAction('assign_review_queue'),
       policyDocIds,
     });
   }
@@ -851,7 +1017,7 @@ export async function runPostInteractionAnalysis(params: {
       urgency: classification.urgency,
       evidenceCount: evidenceIndex.length,
     },
-    evidenceIds,
+    evidenceIds: selectEvidenceForAction('create_internal_summary'),
     policyDocIds,
     executedAt: new Date().toISOString(),
     externalReferenceId: brief.briefId,
@@ -889,7 +1055,7 @@ export async function runPostInteractionAnalysis(params: {
       priority: routingDecision.priority,
       requiresHumanTriage,
     },
-    evidenceIds,
+    evidenceIds: selectEvidenceForAction(isTriageAction ? 'create_human_triage_task' : 'route_to_department_queue'),
     policyDocIds,
   });
 
@@ -925,10 +1091,10 @@ export async function runPostInteractionAnalysis(params: {
             : 'interaction_summary',
         subject: brief.headline,
         sentiment: sentiment.label,
-        evidenceIds,
+          evidenceIds: selectEvidenceForAction('publish_crm_activity'),
         isSandbox: true,
       },
-      evidenceIds,
+      evidenceIds: selectEvidenceForAction('publish_crm_activity'),
       policyDocIds,
     });
   }
@@ -968,11 +1134,11 @@ export async function runPostInteractionAnalysis(params: {
         assignedQueue: routingDecision.queueName,
         priority: classification.urgency,
         slaTargetHours: policyEvaluation.slaTargetHours,
-        evidenceIds,
+        evidenceIds: selectEvidenceForAction('handoff_resolveiq_issue'),
         policyDocIds,
         isSandbox: true,
       },
-      evidenceIds,
+      evidenceIds: selectEvidenceForAction('handoff_resolveiq_issue'),
       policyDocIds,
     });
   }
@@ -1010,7 +1176,7 @@ export async function runPostInteractionAnalysis(params: {
         subject: brief.headline,
         isSandbox: true,
       },
-      evidenceIds,
+      evidenceIds: selectEvidenceForAction('create_sandbox_crm_case'),
       policyDocIds,
     });
   }
@@ -1052,8 +1218,9 @@ export async function runPostInteractionAnalysis(params: {
       payloadPreview: {
         blocked: true,
         policyCitation: policyDocIds,
+        evidenceIds: selectEvidenceForAction(combinedLower.includes('refund') || combinedLower.includes('credit') ? 'approve_credit_or_refund' : 'issue_financial_commitment'),
       },
-      evidenceIds,
+      evidenceIds: selectEvidenceForAction(combinedLower.includes('refund') || combinedLower.includes('credit') ? 'approve_credit_or_refund' : 'issue_financial_commitment'),
       policyDocIds,
     });
   }
@@ -1085,6 +1252,7 @@ export async function runPostInteractionAnalysis(params: {
     issueCategory: classification.issueCategory,
     isAmbiguousCategory: classification.isAmbiguousCategory,
     humanReviewRequired: requiresHumanTriage,
+    identifiedRisks: identifiedRisks ?? [],
     extractedFacts: evidenceCheck.verifiedFacts,
     commitments,
     observableSignals,

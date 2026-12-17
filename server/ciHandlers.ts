@@ -6,6 +6,8 @@
 // review status updates, and human QA sign-off endpoints.
 // ============================================================================
 
+import fs from 'fs';
+import path from 'path';
 import {
   AuthenticatedPrincipal,
   IndustryPresetId,
@@ -376,7 +378,96 @@ export async function handleCiRequest(req: CiHttpRequest): Promise<CiHttpRespons
       return { status: 201, payload: { ...result } };
     }
 
-    // 4b. Preserved Telugu/Tenglish Financial-Services Fixture Scenario (HTTP 200 with bundle)
+    // 4b. Curated Customer Operations Showcase Pack — sandbox tenant only
+    if (method === 'POST' && subPath === '/demo/showcase-pack') {
+      assertPermission(effectiveCaller, 'ingest_interaction');
+      if (principal.tenantId !== SANDBOX_TENANT_ID) {
+        throw new AuthError('The Showcase Pack can be loaded only into the MyMark sandbox workspace.', 403, 'SHOWCASE_SANDBOX_ONLY');
+      }
+      if (principal.role !== 'tenant_admin' && principal.role !== 'ops_manager') {
+        throw new AuthError('A tenant administrator or operations manager must load the Showcase Pack.', 403, 'SHOWCASE_ADMIN_REQUIRED');
+      }
+
+      type ShowcaseRecord = {
+        externalInteractionId: string;
+        channel: string;
+        industry: string;
+        customer: {
+          claimedName?: string;
+          name?: string;
+          customerId?: string;
+          accountId?: string;
+        };
+        transcript: { speaker: 'customer' | 'agent' | 'system'; language?: string; text: string }[];
+        operationalRecord?: { recordId?: string };
+      };
+      const packPath = path.resolve(process.cwd(), 'demo/ci-showcase-pack.json');
+      const pack = JSON.parse(fs.readFileSync(packPath, 'utf8')) as { packName: string; packVersion: string; records: ShowcaseRecord[] };
+      const results = [];
+
+      for (const record of pack.records) {
+        const operationalId = record.operationalRecord?.recordId || '';
+        const identityClaims = {
+          claimedName: record.customer.claimedName || record.customer.name,
+          ...(record.customer.customerId ? { customerId: record.customer.customerId } : {}),
+          ...(record.customer.accountId ? { accountId: record.customer.accountId } : {}),
+          ...(operationalId.startsWith('APP-') || operationalId.startsWith('SUB-') || operationalId.startsWith('CASE-')
+            ? { applicationId: operationalId }
+            : {}),
+          ...(operationalId.startsWith('ORD-') || operationalId.startsWith('SHIP-')
+            ? { orderId: operationalId }
+            : {}),
+          ...(operationalId.startsWith('CASE-') ? { caseId: operationalId } : {}),
+        };
+        const payload: IngestInteractionPayload = {
+          externalInteractionId: record.externalInteractionId,
+          sourceProvider: 'MyMark Showcase Pack',
+          sourceType: 'manual_transcript_upload',
+          channel: record.channel as IngestInteractionPayload['channel'],
+          businessDomain: record.industry,
+          customerRef: record.customer.customerId,
+          customerName: record.customer.name || record.customer.claimedName,
+          identityClaims,
+          segments: record.transcript.map((segment) => ({
+            speaker: segment.speaker,
+            speakerLabel: segment.speaker === 'customer' ? (record.customer.name || record.customer.claimedName || 'Customer') : segment.speaker === 'agent' ? 'MyMark Support Agent' : 'System',
+            text: segment.text,
+          })),
+          metadata: {
+            showcasePack: pack.packName,
+            showcasePackVersion: pack.packVersion,
+            showcaseIndustry: record.industry,
+          },
+        };
+        const ingested = ciStore.ingestInteraction({
+          tenantId: principal.tenantId,
+          payload,
+          actor: principal,
+        });
+        const analysed = ingested.bundle.analysis
+          ? {
+              interaction: ingested.bundle.interaction,
+              analysis: ingested.bundle.analysis,
+              actions: ingested.bundle.actions,
+              bundle: ingested.bundle,
+            }
+          : await ciStore.analyzeInteraction({
+              tenantId: principal.tenantId,
+              interactionId: ingested.bundle.interaction.interactionId,
+              principal,
+            });
+        results.push({
+          wasDuplicate: ingested.wasDuplicate,
+          interaction: analysed.interaction,
+          analysis: analysed.analysis,
+          actions: analysed.actions,
+        });
+      }
+
+      return { status: 200, payload: { count: results.length, results } };
+    }
+
+    // 4c. Preserved Telugu/Tenglish Financial-Services Fixture Scenario (HTTP 200 with bundle)
     if (method === 'POST' && subPath === '/demo/telugu-support-scenario') {
       assertPermission(effectiveCaller, 'ingest_interaction');
       const result = await ciStore.runTeluguSupportDemoScenario(principal.tenantId, principal);

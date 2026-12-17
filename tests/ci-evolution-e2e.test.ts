@@ -39,6 +39,40 @@ describe('MyMark Conversation Intelligence — MVP Evolution Acceptance & Regres
     ciStore.resetAll();
   });
 
+  it('loads and analyses the eight-record showcase pack in the sandbox tenant idempotently', async () => {
+    const first = await handleCiRequest({
+      method: 'POST',
+      subPath: '/demo/showcase-pack',
+      headers: ADMIN_HEADERS,
+      rawBody: '{}',
+      query: {},
+      body: {},
+    });
+    expect(first.status).toBe(200);
+    const firstBody = payloadObj(first.payload) as {
+      count: number;
+      results: { wasDuplicate: boolean; interaction: CompletedInteraction; analysis: InteractionAnalysis; actions: ProposedAction[] }[];
+    };
+    expect(firstBody.count).toBe(8);
+    expect(firstBody.results).toHaveLength(8);
+    expect(firstBody.results.every((result) => result.analysis && result.actions)).toBe(true);
+    expect(firstBody.results.some((result) => result.analysis.identifiedRisks?.some((risk) => risk.riskType === 'sla_breach'))).toBe(true);
+    expect(firstBody.results.some((result) => result.interaction.correlation.status === 'ambiguous_multiple_matches')).toBe(true);
+
+    const second = await handleCiRequest({
+      method: 'POST',
+      subPath: '/demo/showcase-pack',
+      headers: ADMIN_HEADERS,
+      rawBody: '{}',
+      query: {},
+      body: {},
+    });
+    expect(second.status).toBe(200);
+    const secondBody = payloadObj(second.payload) as { count: number; results: { wasDuplicate: boolean }[] };
+    expect(secondBody.count).toBe(8);
+    expect(secondBody.results.every((result) => result.wasDuplicate)).toBe(true);
+  });
+
   it('executes full 13-step acceptance flow (Enterprise SaaS -> Evidence -> CRM Activity -> ResolveIQ Handoff -> Audit)', async () => {
     // 1-2. Ingest realistic completed meeting transcript with source & verified customer IDs
     const ingestRes = await handleCiRequest({
@@ -59,7 +93,7 @@ describe('MyMark Conversation Intelligence — MVP Evolution Acceptance & Regres
           applicationId: 'SUB-SAAS-2026-7710',
         },
         rawTranscript: [
-          'Customer: Our production SSO login on SUB-SAAS-2026-7710 has been down for 11 hours. This outage is blocking 240 engineers and is unacceptable — we need an urgent fix by today EOD.',
+          'Customer: Our production SSO login on SUB-SAAS-2026-7710 has been down for 11 hours. This outage is blocking 240 engineers and is unacceptable — we need an urgent fix by today EOD, otherwise we may reconsider renewal.',
           'Agent: Acknowledged Priya. I am escalating SUB-SAAS-2026-7710 to Tier-2 Support Engineering and will follow up within 2 hours.',
         ].join('\n'),
         autoAnalyse: false,
@@ -97,6 +131,9 @@ describe('MyMark Conversation Intelligence — MVP Evolution Acceptance & Regres
     expect(analysis.explicitRequirements.length).toBeGreaterThan(0);
     expect(analysis.commitments.some((c) => c.status === 'breached_verified')).toBe(true);
     expect(analysis.commitments.some((c) => c.requestedDeadline)).toBe(true);
+    expect(analysis.commitments.some((c) => c.commitmentType === 'customer_requested_deadline' && c.obligatedParty === 'company' && c.promisedBy === 'company')).toBe(true);
+    expect(analysis.identifiedRisks?.some((risk) => risk.riskType === 'sla_breach' && risk.severity === 'critical' && risk.evidenceIds.length > 0)).toBe(true);
+    expect(analysis.identifiedRisks?.some((risk) => risk.riskType === 'renewal_churn_risk' && risk.severity === 'high' && risk.evidenceIds.length > 0)).toBe(true);
     expect(analysis.evidenceVerificationPassed).toBe(true);
     expect(analysis.evidenceReferences.some((e) => e.classification === 'customer_stated')).toBe(true);
     expect(analysis.evidenceReferences.some((e) => e.classification === 'agent_stated')).toBe(true);
@@ -117,6 +154,9 @@ describe('MyMark Conversation Intelligence — MVP Evolution Acceptance & Regres
     expect(riqAct).toBeDefined();
     expect(crmAct!.handoffCategory).toBe('crm_activity_publication');
     expect(riqAct!.handoffCategory).toBe('resolveiq_issue_handoff');
+    expect(riqAct!.evidenceIds.length).toBeGreaterThan(0);
+    expect(crmAct!.evidenceIds.length).toBeGreaterThan(0);
+    expect(crmAct!.evidenceIds).not.toEqual(riqAct!.evidenceIds);
 
     // 9. Enforce approval workflow: analyst role MUST be denied (403)
     const deniedRes = await handleCiRequest({

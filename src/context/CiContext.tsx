@@ -39,6 +39,7 @@ import {
   resetCiWorkspace,
   runMultiIndustryDemoScenario,
   runTeluguSupportDemoScenario,
+  runShowcasePack,
   setPolicyApprovalStatus,
   submitEvalHumanReview,
   updateCiTenantConfig,
@@ -107,6 +108,7 @@ interface CiContextValue {
   refreshWorkspace: () => Promise<void>;
   loadMultiIndustryDemo: (scenario: MultiIndustryScenario) => Promise<void>;
   loadTeluguDemoScenario: () => Promise<void>;
+  loadShowcasePack: () => Promise<void>;
   ingestInteraction: (payload: {
     externalInteractionId: string;
     sourceProvider: string;
@@ -173,7 +175,13 @@ const SCENARIO_LABELS: Record<MultiIndustryScenario, string> = {
 export function CiProvider({ children }: { children: React.ReactNode }) {
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const [sandboxPreviewActive, setSandboxPreviewActive] = useState(false);
+  const [sandboxPreviewActive, setSandboxPreviewActive] = useState(() => {
+    try {
+      return typeof window !== 'undefined' && window.localStorage.getItem('mymark-ci-sandbox-preview') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [activeRole, setActiveRole] = useState<CiRole>('tenant_admin');
   const [activeTenantId, setActiveTenantId] = useState<string>('tenant_mymark_sandbox');
   const [activeModule, setActiveModule] = useState<CiModuleKey>('overview');
@@ -189,8 +197,19 @@ export function CiProvider({ children }: { children: React.ReactNode }) {
   const refreshInFlightRef = useRef<Promise<void> | null>(null);
 
   useEffect(() => {
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem('mymark-ci-sandbox-preview', sandboxPreviewActive ? 'true' : 'false');
+      }
+    } catch {
+      // Browser storage may be unavailable; preview remains usable for this session.
+    }
+  }, [sandboxPreviewActive]);
+
+  useEffect(() => {
     const unsub = onAuthStateChanged(firebaseAuth, (user) => {
       setFirebaseUser(user);
+      if (user) setSandboxPreviewActive(false);
       setAuthReady(true);
     });
     return () => unsub();
@@ -357,6 +376,16 @@ export function CiProvider({ children }: { children: React.ReactNode }) {
       setNotice(
         `Multilingual sample conversation analysed (${res.interaction.externalInteractionId}) — suggested for ${res.analysis.routingDecision.departmentName}.`
       );
+    }
+  }, [runBusy, refreshWorkspace]);
+
+  const loadShowcasePack = useCallback(async () => {
+    const res = await runBusy('demo_showcase_pack', (authCfg) => runShowcasePack(authCfg));
+    if (res && res.results.length > 0) {
+      await refreshWorkspace();
+      setSelectedInteractionId(res.results[0].interaction.interactionId);
+      setActiveModule('overview');
+      setNotice(`Loaded and analysed ${res.count} customer operations conversations. Open Inbox to review the cases and Insights to explore findings.`);
     }
   }, [runBusy, refreshWorkspace]);
 
@@ -597,6 +626,7 @@ export function CiProvider({ children }: { children: React.ReactNode }) {
       refreshWorkspace,
       loadMultiIndustryDemo,
       loadTeluguDemoScenario,
+      loadShowcasePack,
       ingestInteraction,
       analyseInteraction,
       updateReviewStatus,
@@ -635,6 +665,7 @@ export function CiProvider({ children }: { children: React.ReactNode }) {
       refreshWorkspace,
       loadMultiIndustryDemo,
       loadTeluguDemoScenario,
+      loadShowcasePack,
       ingestInteraction,
       analyseInteraction,
       updateReviewStatus,

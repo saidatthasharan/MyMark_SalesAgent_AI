@@ -104,6 +104,18 @@ export async function runTeluguSupportDemoScenario(auth: CiAuthHeadersConfig): P
   return ciFetch('/demo/telugu-support-scenario', auth, { method: 'POST', body: {} });
 }
 
+export async function runShowcasePack(auth: CiAuthHeadersConfig): Promise<{
+  count: number;
+  results: {
+    wasDuplicate: boolean;
+    interaction: CompletedInteraction;
+    analysis: InteractionAnalysis;
+    actions: ProposedAction[];
+  }[];
+}> {
+  return ciFetch('/demo/showcase-pack', auth, { method: 'POST', body: {} });
+}
+
 export async function ingestCompletedInteraction(
   auth: CiAuthHeadersConfig,
   payload: {

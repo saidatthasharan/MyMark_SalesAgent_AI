@@ -35,12 +35,15 @@ export function CiOverviewPage() {
   const {
     workspace,
     busyAction,
+    activeRole,
+    activeTenantId,
     setActiveModule,
     openConversation,
     navigateToInbox,
     navigateToActions,
     loadMultiIndustryDemo,
     loadTeluguDemoScenario,
+    loadShowcasePack,
   } = useCi();
 
   const metrics = useMemo(() => {
@@ -264,10 +267,21 @@ export function CiOverviewPage() {
           title="Recommended Next Steps"
           description="What needs your attention right now and why it matters."
           action={
-            <HelpTooltip
-              label="Recommended next steps"
-              explanation={CONTEXTUAL_HELP.recommendedAction}
-            />
+            <div className="flex items-center gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={busyAction === 'demo_showcase_pack'}
+                disabled={activeTenantId !== 'tenant_mymark_sandbox' || (activeRole !== 'tenant_admin' && activeRole !== 'ops_manager')}
+                onClick={() => void loadShowcasePack()}
+              >
+                Load Showcase Pack
+              </Button>
+              <HelpTooltip
+                label="Recommended next steps"
+                explanation={CONTEXTUAL_HELP.recommendedAction}
+              />
+            </div>
           }
         />
         {nextSteps.length === 0 ? (

@@ -70,6 +70,13 @@ export function CiIntelligencePage() {
       const m = getCustomerMatchMeta(interaction.correlation.status);
       items.push({ label: m.label, detail: m.explanation, tone: m.tone === 'error' ? 'error' : 'warn' });
     }
+    for (const risk of analysis.identifiedRisks ?? []) {
+      items.push({
+        label: risk.title,
+        detail: `${risk.description}${risk.evidenceIds.length ? ` Evidence: ${risk.evidenceIds.join(', ')}` : ' Evidence is awaiting confirmation.'}`,
+        tone: risk.severity === 'critical' || risk.severity === 'high' ? 'error' : 'warn',
+      });
+    }
     if (analysis.policyEvaluation.conflicts.length > 0) {
       items.push({
         label: 'Business rule conflict detected',
@@ -435,7 +442,7 @@ export function CiIntelligencePage() {
                           <div className="flex items-center justify-between gap-2 flex-wrap">
                             <StatusText tone={statusLabel.tone} label={statusLabel.label} />
                             <span className="text-[11px] text-slate-500">
-                              Promised by {c.promisedBy === 'company' ? 'your team' : 'the customer'} ·{' '}
+                              {c.commitmentType === 'customer_requested_deadline' ? 'Requested by the customer (for your team)' : c.commitmentType === 'customer_promise' ? 'Promised by the customer' : c.commitmentType === 'sla_obligation' ? 'Service-level obligation' : `Promised by ${c.promisedBy === 'company' ? 'your team' : 'the customer'}`} ·{' '}
                               {src.label}
                             </span>
                           </div>

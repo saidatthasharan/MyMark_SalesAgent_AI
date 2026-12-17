@@ -1,0 +1,351 @@
+{
+  "packName": "MyMark Conversation Intelligence — Customer Operations Showcase",
+  "packVersion": "1.0.0",
+  "reportingCurrency": "INR",
+  "records": [
+    {
+      "interactionId": "CI-DEMO-7710",
+      "externalInteractionId": "SUB-SAAS-2026-7710",
+      "channel": "contact_centre",
+      "industry": "Enterprise SaaS",
+      "customer": {
+        "customerId": "CUST-SAAS-7710",
+        "accountId": "ACCT-MERIDIAN-01",
+        "name": "Priya Nair",
+        "company": "Meridian Cloud Systems",
+        "role": "VP Engineering",
+        "region": "Bengaluru",
+        "accountOwner": "Rohan Deshpande",
+        "maskedPhone": "+91-XXXXXX-4410"
+      },
+      "transcript": [
+        {
+          "speaker": "customer",
+          "language": "hi-en",
+          "text": "SAML login broken hai aur 11 hours ho gaye. 240 engineers blocked hain. Urgent fix chahiye by today EOD, warna renewal risk hoga."
+        },
+        {
+          "speaker": "agent",
+          "language": "en",
+          "text": "I understand the production impact. I will escalate this to Tier-2 Engineering and share an update by today EOD."
+        }
+      ],
+      "operationalRecord": {
+        "recordId": "SUB-SAAS-2026-7710",
+        "product": "SSO Identity Bridge",
+        "slaTargetHours": 4,
+        "elapsedHours": 11,
+        "breachConfirmed": true
+      },
+      "expected": {
+        "issueCategory": "technical_escalation",
+        "urgency": "urgent",
+        "reviewRequired": true,
+        "riskTypes": [
+          "sla_breach",
+          "renewal_churn_risk"
+        ],
+        "commitmentTypes": [
+          "customer_requested_deadline",
+          "company_promise"
+        ],
+        "routingQueue": "MyMark ResolveIQ — Tier-2 Engineering Handoff"
+      }
+    },
+    {
+      "interactionId": "CI-DEMO-PO-2204",
+      "externalInteractionId": "PO-CUSTOMER-2204",
+      "channel": "customer_email",
+      "industry": "Procurement",
+      "customer": {
+        "customerId": "CUST-MUM-5510",
+        "accountId": "ACCT-MUM-5510",
+        "name": "Ananya Deshmukh",
+        "company": "Enterprise Commercial Account",
+        "role": "Procurement Lead",
+        "region": "Mumbai",
+        "accountOwner": "Rohan Kulkarni",
+        "maskedPhone": "+91-XXXXXX-5510"
+      },
+      "transcript": [
+        {
+          "speaker": "customer",
+          "language": "en",
+          "text": "I will send the signed PO document by Friday after finance approves it."
+        }
+      ],
+      "operationalRecord": {
+        "recordId": "PO-ORBIT-2204",
+        "status": "awaiting_customer_document"
+      },
+      "expected": {
+        "issueCategory": "procurement_follow_up",
+        "urgency": "medium",
+        "reviewRequired": false,
+        "riskTypes": [],
+        "commitmentTypes": [
+          "customer_promise"
+        ],
+        "promisedBy": "customer"
+      }
+    },
+    {
+      "interactionId": "CI-DEMO-HLTH-6201",
+      "externalInteractionId": "CLM-HLTH-6201",
+      "channel": "human_voice_call",
+      "industry": "Healthcare & HealthTech",
+      "customer": {
+        "customerId": "CUST-HLTH-6201",
+        "accountId": "ACCT-APOLLO-CARE",
+        "name": "Dr. Karthik Menon",
+        "company": "Apollo Care Diagnostics",
+        "role": "Operations Director",
+        "region": "Chennai",
+        "accountOwner": "Meenakshi Iyer",
+        "maskedPhone": "+91-XXXXXX-6201"
+      },
+      "transcript": [
+        {
+          "speaker": "customer",
+          "language": "en",
+          "text": "The HL7/FHIR diagnostic report feed for CASE-HLTH-2026-6201 has been stuck for 19 hours. Please restore access and confirm the status before the clinic closes."
+        },
+        {
+          "speaker": "agent",
+          "language": "en",
+          "text": "I will coordinate with the integration team and provide a status update before clinic close."
+        }
+      ],
+      "operationalRecord": {
+        "recordId": "CASE-HLTH-2026-6201",
+        "slaTargetHours": 8,
+        "elapsedHours": 19,
+        "breachConfirmed": true,
+        "status": "Sync Delayed — Outpatient Lab Feed Queued (SLA Breached)"
+      },
+      "expected": {
+        "issueCategory": "integration_support",
+        "urgency": "urgent",
+        "reviewRequired": true,
+        "riskTypes": [
+          "sla_breach",
+          "urgent_incident"
+        ],
+        "commitmentTypes": [
+          "customer_requested_deadline",
+          "company_promise"
+        ],
+        "routingQueue": "HealthTech Integration Support"
+      }
+    },
+    {
+      "interactionId": "CI-DEMO-LOG-5308",
+      "externalInteractionId": "SHIP-MFG-2026-4105",
+      "channel": "ai_voice_call",
+      "industry": "Logistics & Manufacturing",
+      "customer": {
+        "customerId": "CUST-MFG-4105",
+        "accountId": "ACCT-VANGUARD-LOG",
+        "name": "Meera Kulkarni",
+        "company": "Vanguard Cold-Chain Logistics",
+        "role": "Head of Supply Chain Ops",
+        "region": "Pune",
+        "accountOwner": "Siddharth Joshi",
+        "maskedPhone": "+91-XXXXXX-4105"
+      },
+      "transcript": [
+        {
+          "speaker": "customer",
+          "language": "en",
+          "text": "Shipment SHIP-MFG-2026-4105 is held for customs and reefer inspection. The plant is waiting for the components. Please confirm re-dispatch and revised arrival time."
+        },
+        {
+          "speaker": "agent",
+          "language": "en",
+          "text": "I will check the carrier scan and send the revised ETA within two hours."
+        }
+      ],
+      "operationalRecord": {
+        "recordId": "SHIP-MFG-2026-4105",
+        "status": "Customs & Reefer Inspection Hold (SLA Breached)",
+        "slaTargetHours": 12,
+        "elapsedHours": 28,
+        "breachConfirmed": true
+      },
+      "expected": {
+        "issueCategory": "shipment_delay",
+        "urgency": "urgent",
+        "reviewRequired": true,
+        "riskTypes": [
+          "sla_breach",
+          "urgent_incident"
+        ],
+        "commitmentTypes": [
+          "customer_requested_deadline",
+          "company_promise"
+        ],
+        "routingQueue": "Logistics Operations"
+      }
+    },
+    {
+      "interactionId": "CI-DEMO-FIN-8802",
+      "externalInteractionId": "BILL-FIN-8802",
+      "channel": "contact_centre",
+      "industry": "Financial Services",
+      "customer": {
+        "customerId": "CUST-MUM-5510",
+        "accountId": "ACCT-MUM-5510",
+        "name": "Ananya Deshmukh",
+        "company": "Enterprise Commercial Account",
+        "role": "Finance Controller",
+        "region": "Mumbai",
+        "accountOwner": "Rohan Kulkarni",
+        "maskedPhone": "+91-XXXXXX-5510"
+      },
+      "transcript": [
+        {
+          "speaker": "customer",
+          "language": "en",
+          "text": "We were charged twice for the service. Please investigate the duplicate invoice and tell me whether a refund is possible."
+        },
+        {
+          "speaker": "agent",
+          "language": "en",
+          "text": "I will ask Billing to reconcile both invoice entries. Any refund decision will be reviewed by the authorised finance approver."
+        }
+      ],
+      "operationalRecord": {
+        "recordId": "ORD-2026-9910",
+        "status": "Disputed — Duplicate Auto-Debit Flagged",
+        "slaTargetHours": 24,
+        "elapsedHours": 36,
+        "breachConfirmed": true
+      },
+      "expected": {
+        "issueCategory": "billing_dispute",
+        "urgency": "urgent",
+        "reviewRequired": true,
+        "riskTypes": [
+          "sla_breach"
+        ],
+        "commitmentTypes": [
+          "company_promise"
+        ],
+        "restrictedActionMustRemainBlocked": true,
+        "routingQueue": "Billing Review"
+      }
+    },
+    {
+      "interactionId": "CI-DEMO-ONB-4106",
+      "externalInteractionId": "ONB-ONB-4106",
+      "channel": "meeting_transcript",
+      "industry": "Enterprise SaaS",
+      "customer": {
+        "customerId": "CUST-SAAS-7710",
+        "accountId": "ACCT-MERIDIAN-01",
+        "name": "Priya Nair",
+        "company": "Meridian Cloud Systems",
+        "role": "VP Engineering",
+        "region": "Bengaluru",
+        "accountOwner": "Rohan Deshpande",
+        "maskedPhone": "+91-XXXXXX-4410"
+      },
+      "transcript": [
+        {
+          "speaker": "customer",
+          "language": "en",
+          "text": "The onboarding workspace is ready. We need the administrator guide and the final access checklist to complete rollout next week."
+        },
+        {
+          "speaker": "agent",
+          "language": "en",
+          "text": "I will share the administrator guide and access checklist tomorrow morning."
+        }
+      ],
+      "operationalRecord": {
+        "recordId": "SUB-SAAS-2026-7710",
+        "status": "Enterprise subscription onboarding"
+      },
+      "expected": {
+        "issueCategory": "customer_onboarding",
+        "urgency": "medium",
+        "reviewRequired": false,
+        "riskTypes": [],
+        "commitmentTypes": [
+          "customer_requested_deadline",
+          "company_promise"
+        ],
+        "routingQueue": "Customer Onboarding"
+      }
+    },
+    {
+      "interactionId": "CI-DEMO-POS-3102",
+      "externalInteractionId": "FEEDBACK-POS-3102",
+      "channel": "customer_email",
+      "industry": "Enterprise SaaS",
+      "customer": {
+        "customerId": "CUST-HYD-8842",
+        "accountId": "ACCT-HYD-8842",
+        "name": "Suresh Reddy",
+        "company": "Reddy Enterprises",
+        "role": "Customer Operations Lead",
+        "region": "Hyderabad",
+        "accountOwner": "Anita Verma",
+        "maskedPhone": "+91-XXXXXX-8842"
+      },
+      "transcript": [
+        {
+          "speaker": "customer",
+          "language": "en",
+          "text": "The latest dashboard update is clear and the support team resolved our export issue quickly. Thank you for keeping us informed."
+        }
+      ],
+      "operationalRecord": {
+        "recordId": "CASE-POS-3102",
+        "status": "resolved"
+      },
+      "expected": {
+        "issueCategory": "positive_feedback",
+        "urgency": "low",
+        "reviewRequired": false,
+        "riskTypes": [],
+        "sentiment": "positive",
+        "commitmentTypes": []
+      }
+    },
+    {
+      "interactionId": "CI-DEMO-ID-9007",
+      "externalInteractionId": "IDENTITY-ID-9007",
+      "channel": "manual_entry",
+      "industry": "Enterprise SaaS",
+      "customer": {
+        "claimedName": "Ramesh Kumar",
+        "region": "Multiple locations",
+        "accountOwner": "Unassigned",
+        "maskedPhone": ""
+      },
+      "transcript": [
+        {
+          "speaker": "customer",
+          "language": "en",
+          "text": "Please update the account contact and send the latest service status. I am Aarav from the customer team."
+        }
+      ],
+      "operationalRecord": {
+        "recordId": "IDENTITY-REVIEW-9007",
+        "candidateCustomerIds": [
+          "CUST-BLR-3101",
+          "CUST-CHN-3102"
+        ]
+      },
+      "expected": {
+        "issueCategory": "general_review",
+        "urgency": "medium",
+        "reviewRequired": true,
+        "riskTypes": [],
+        "identityAutoLinkMustRemainBlocked": true,
+        "routingQueue": "Human Verification & Triage"
+      }
+    }
+  ]
+}

@@ -69,7 +69,8 @@ export function getBusinessConversationStatus(
 }
 
 export function isConversationNeedingReview(interaction: CompletedInteraction): boolean {
-  return getBusinessConversationStatus(interaction).key === 'review_required';
+  const status = getBusinessConversationStatus(interaction).key;
+  return status === 'review_required' || status === 'ready_for_review';
 }
 
 export function getChannelLabel(channel: InteractionChannel): string {

@@ -334,6 +334,7 @@ export interface PolicyConflict {
 }
 
 export interface PolicyEvaluationResult {
+  complianceStatus?: 'compliant' | 'sla_breached' | 'conflict_detected' | 'policy_gap';
   appliedPolicies: {
     docId: string;
     version: string;
@@ -395,6 +396,9 @@ export interface CommitmentItem {
   commitmentId: string;
   description: string;
   promisedBy: 'company' | 'customer';
+  commitmentType?: 'company_promise' | 'customer_requested_deadline' | 'customer_promise' | 'sla_obligation';
+  obligatedParty?: 'company' | 'customer' | 'unconfirmed';
+  requestedBy?: 'company' | 'customer';
   ownerName?: string;
   requestedDeadline?: string;
   status: 'open' | 'breached_verified' | 'fulfilled' | 'needs_verification';
@@ -524,6 +528,17 @@ export interface ExternalHandoffRecord {
   isSandbox: boolean;
 }
 
+export interface IdentifiedRisk {
+  riskId: string;
+  riskType: 'sla_breach' | 'renewal_churn_risk' | 'urgent_incident' | 'breached_commitment' | 'policy_gap';
+  severity: 'low' | 'medium' | 'high' | 'critical';
+  title: string;
+  description: string;
+  evidenceIds: string[];
+  targetQueue?: string;
+  requiresHumanReview: boolean;
+}
+
 export interface InteractionAnalysis {
   analysisId: string;
   interactionId: string;
@@ -555,6 +570,7 @@ export interface InteractionAnalysis {
   issueCategory: string;
   isAmbiguousCategory: boolean;
   humanReviewRequired: boolean;
+  identifiedRisks?: IdentifiedRisk[];
   extractedFacts: ExtractedFact[];
   commitments: CommitmentItem[];
   observableSignals: {

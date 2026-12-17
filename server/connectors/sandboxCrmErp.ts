@@ -551,8 +551,8 @@ export class SandboxCrmErpConnector implements CrmConnector, ErpConnector {
         name: 'Verified HMAC Webhook Gateway',
         group: 'webhook_providers',
         category: 'webhook',
-        status: 'connected',
-        environmentLabel: 'Active Local Endpoint (HMAC-SHA256 Verified)',
+        status: process.env.WEBHOOK_SIGNING_SECRET?.trim() && process.env.WEBHOOK_SIGNING_SECRET !== 'MY_WEBHOOK_SIGNING_SECRET' ? 'connected' : 'configuration_required',
+        environmentLabel: process.env.WEBHOOK_SIGNING_SECRET?.trim() && process.env.WEBHOOK_SIGNING_SECRET !== 'MY_WEBHOOK_SIGNING_SECRET' ? 'Configured · HMAC-SHA256 verification enabled' : 'Configuration required · signing secret not set',
         capabilities: [
           'HMAC-SHA256 raw-body signature verification',
           'Replay-window timestamp enforcement (±300s)',
@@ -564,9 +564,10 @@ export class SandboxCrmErpConnector implements CrmConnector, ErpConnector {
           'Headers: x-mymark-signature, x-mymark-timestamp, x-mymark-tenant',
         ],
         endpointSummary: '/api/ci/webhooks/interaction',
-        lastCheckedAt: now,
-        notes:
-          'Operational inbound webhook receiver for completed voice, meeting, email, and chat transcripts.',
+        lastCheckedAt: process.env.WEBHOOK_SIGNING_SECRET?.trim() && process.env.WEBHOOK_SIGNING_SECRET !== 'MY_WEBHOOK_SIGNING_SECRET' ? now : undefined,
+        notes: process.env.WEBHOOK_SIGNING_SECRET?.trim() && process.env.WEBHOOK_SIGNING_SECRET !== 'MY_WEBHOOK_SIGNING_SECRET'
+          ? 'Inbound webhook endpoint is configured for HMAC verification. Endpoint reachability and provider delivery must be validated separately.'
+          : 'Inbound endpoint is available, but signature verification is not configured until WEBHOOK_SIGNING_SECRET is set. Provider delivery is not confirmed.',
       },
       // 6. Future Enterprise Integrations
       {
