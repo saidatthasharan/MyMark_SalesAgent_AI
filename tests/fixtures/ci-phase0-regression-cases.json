@@ -1,0 +1,139 @@
+{
+  "suiteName": "Conversation Intelligence Phase 0 Regression Cases",
+  "suiteVersion": "1.0.0",
+  "cases": [
+    {
+      "id": "P0-SLA-001",
+      "name": "Confirmed SLA breach is not marked compliant",
+      "input": "Enterprise SaaS SSO incident SUB-SAAS-2026-7710; target 4h, elapsed 11h, breach flag true.",
+      "assertions": [
+        "policyEvaluation.complianceStatus === sla_breached",
+        "policyEvaluation.requiresHumanReview === true",
+        "Business Rules outcome does not render Followed",
+        "Review Needed displays Yes — SLA breach"
+      ]
+    },
+    {
+      "id": "P0-RISK-002",
+      "name": "Renewal risk and service breach create evidence-backed risks",
+      "input": "Customer transcript includes production outage, 240 engineers blocked, urgent EOD request, and renewal risk.",
+      "assertions": [
+        "identifiedRisks contains sla_breach with evidenceIds",
+        "identifiedRisks contains renewal_churn_risk with evidenceIds",
+        "configured escalationRules for SLA and renewal are consulted",
+        "humanReviewRequired is true"
+      ]
+    },
+    {
+      "id": "P0-COMMIT-003",
+      "name": "Customer request deadline is distinct from a customer promise",
+      "input": "Customer says 'Urgent fix chahiye by today EOD'.",
+      "assertions": [
+        "commitmentType === customer_requested_deadline",
+        "requestedBy === customer",
+        "obligatedParty === company",
+        "promisedBy === company",
+        "UI label reads Requested by the customer (for your team)"
+      ]
+    },
+    {
+      "id": "P0-COMMIT-004",
+      "name": "Customer-owned action remains a customer promise",
+      "input": "Customer says 'I will send the signed PO document by Friday'.",
+      "assertions": [
+        "commitmentType === customer_promise",
+        "obligatedParty === customer",
+        "promisedBy === customer"
+      ]
+    },
+    {
+      "id": "P0-EVIDENCE-005",
+      "name": "Each proposed action uses action-specific evidence",
+      "input": "An interaction produces CRM publication, ResolveIQ handoff, review assignment, and restricted financial action.",
+      "assertions": [
+        "Primary evidence differs when causal transcript evidence differs",
+        "ResolveIQ handoff cites operational SLA and incident evidence",
+        "CRM publication cites customer intent/account evidence",
+        "Restricted financial action cites refund request and relevant policy evidence"
+      ]
+    },
+    {
+      "id": "P0-COUNT-006",
+      "name": "Overview and conversation status share review count semantics",
+      "input": "One interaction has processingStatus analysed and reviewStatus pending_review; another is awaiting_review.",
+      "assertions": [
+        "Both are included in conversations awaiting review count",
+        "Inbox and sidebar count use the same canonical status helper"
+      ]
+    },
+    {
+      "id": "P0-PULSE-007",
+      "name": "Missed commitments card explains its own metric",
+      "input": "Customer Pulse shows missedCommitmentsCount and policyGapCount independently.",
+      "assertions": [
+        "Subtext describes confirmed missed deadlines/service commitments",
+        "Policy gaps are not described as missed commitments"
+      ]
+    },
+    {
+      "id": "P0-LABEL-008",
+      "name": "Business-facing labels do not expose internal enum slugs",
+      "input": "Issue category and status slugs are displayed in Pulse, Overview, Inbox and audit views.",
+      "assertions": [
+        "Common category labels are human-readable",
+        "Raw snake_case enum values are not rendered directly"
+      ]
+    },
+    {
+      "id": "P0-PREVIEW-009",
+      "name": "Sandbox Preview survives browser reload",
+      "input": "User enters Sandbox Preview, reloads the browser, and opens the workspace.",
+      "assertions": [
+        "Preview state is restored from browser storage",
+        "Firebase sign-in supersedes Preview state",
+        "Explicit sign-out clears Preview state"
+      ]
+    },
+    {
+      "id": "P0-WEBHOOK-010",
+      "name": "Webhook connector health is configuration-honest",
+      "input": "WEBHOOK_SIGNING_SECRET is absent or is a placeholder.",
+      "assertions": [
+        "Connector status is configuration_required",
+        "No lastCheckedAt is fabricated",
+        "Notes state that provider delivery/reachability is not confirmed"
+      ]
+    },
+    {
+      "id": "P0-MODEL-011",
+      "name": "Model routing is centrally configured and fallback is logged",
+      "input": "Primary Gemini model fails; configured fallback succeeds or also fails.",
+      "assertions": [
+        "Primary and fallback model IDs come from central config",
+        "Structured event records primary failure or empty output",
+        "Structured event records fallback failure or empty output",
+        "modelUsed reports the actual model that returned the summary"
+      ]
+    },
+    {
+      "id": "P1-ARCH-012",
+      "name": "Firestore action status enum is aligned",
+      "input": "Restricted action write is checked against Firestore rules and client/server enum.",
+      "assertions": [
+        "blocked_restricted and blocked are not treated as interchangeable",
+        "Rules, server and tests use the canonical persisted status"
+      ]
+    },
+    {
+      "id": "P1-STORE-013",
+      "name": "Workspace persistence migration is tenant-safe",
+      "input": "Repository, tenant memberships, handoffs, and replay protection are restarted and reloaded.",
+      "assertions": [
+        "CiRepository persists across app restart",
+        "Tenant memberships and handoffs are durable",
+        "Replay state and webhook secret handling are durable/configured",
+        "Tenant isolation and authorization tests pass"
+      ]
+    }
+  ]
+}
