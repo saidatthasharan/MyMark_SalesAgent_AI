@@ -173,7 +173,13 @@ const SCENARIO_LABELS: Record<MultiIndustryScenario, string> = {
 export function CiProvider({ children }: { children: React.ReactNode }) {
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const [sandboxPreviewActive, setSandboxPreviewActive] = useState(false);
+  const [sandboxPreviewActive, setSandboxPreviewActive] = useState(() => {
+    try {
+      return typeof window !== 'undefined' && window.localStorage.getItem('mymark-ci-sandbox-preview') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [activeRole, setActiveRole] = useState<CiRole>('tenant_admin');
   const [activeTenantId, setActiveTenantId] = useState<string>('tenant_mymark_sandbox');
   const [activeModule, setActiveModule] = useState<CiModuleKey>('overview');
@@ -189,8 +195,19 @@ export function CiProvider({ children }: { children: React.ReactNode }) {
   const refreshInFlightRef = useRef<Promise<void> | null>(null);
 
   useEffect(() => {
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem('mymark-ci-sandbox-preview', sandboxPreviewActive ? 'true' : 'false');
+      }
+    } catch {
+      // Browser storage may be unavailable; preview remains usable for this session.
+    }
+  }, [sandboxPreviewActive]);
+
+  useEffect(() => {
     const unsub = onAuthStateChanged(firebaseAuth, (user) => {
       setFirebaseUser(user);
+      if (user) setSandboxPreviewActive(false);
       setAuthReady(true);
     });
     return () => unsub();
