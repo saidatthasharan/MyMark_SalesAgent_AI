@@ -91,7 +91,8 @@ export class FileSystemCiRepository implements CiRepository {
           if (property === 'keys') return target.keys.bind(target);
           if (property === 'forEach') return (callback: (item: unknown, key: unknown, map: unknown) => void, thisArg?: unknown) => target.forEach((item, key) => callback.call(thisArg, repository.trackValue(tenantId, item), key, receiver));
         }
-        return Reflect.get(target, property, receiver);
+        // Wrap nested maps, arrays, and plain objects so mutations at any depth persist.
+        return repository.trackValue(tenantId, Reflect.get(target, property, receiver));
       },
       set(target, property, item, receiver) {
         const changed = Reflect.set(target, property, item, receiver);
