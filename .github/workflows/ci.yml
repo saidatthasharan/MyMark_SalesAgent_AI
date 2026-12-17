@@ -28,13 +28,17 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: bun install --frozen-lockfile
       - name: Typecheck
-        run: npm run lint
+        run: bun run lint
       - name: Unit and regression tests
-        run: npm test
+        run: bun run test
       - name: Firestore rules lint
-        run: npm run lint:rules
+        run: bun run lint:rules
       - name: Production build
-        run: npm run build
+        run: bun run build
