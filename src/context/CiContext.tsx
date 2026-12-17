@@ -39,6 +39,7 @@ import {
   resetCiWorkspace,
   runMultiIndustryDemoScenario,
   runTeluguSupportDemoScenario,
+  runShowcasePack,
   setPolicyApprovalStatus,
   submitEvalHumanReview,
   updateCiTenantConfig,
@@ -107,6 +108,7 @@ interface CiContextValue {
   refreshWorkspace: () => Promise<void>;
   loadMultiIndustryDemo: (scenario: MultiIndustryScenario) => Promise<void>;
   loadTeluguDemoScenario: () => Promise<void>;
+  loadShowcasePack: () => Promise<void>;
   ingestInteraction: (payload: {
     externalInteractionId: string;
     sourceProvider: string;
@@ -377,6 +379,16 @@ export function CiProvider({ children }: { children: React.ReactNode }) {
     }
   }, [runBusy, refreshWorkspace]);
 
+  const loadShowcasePack = useCallback(async () => {
+    const res = await runBusy('demo_showcase_pack', (authCfg) => runShowcasePack(authCfg));
+    if (res && res.results.length > 0) {
+      await refreshWorkspace();
+      setSelectedInteractionId(res.results[0].interaction.interactionId);
+      setActiveModule('overview');
+      setNotice(`Loaded and analysed ${res.count} customer operations conversations. Open Inbox to review the cases and Insights to explore findings.`);
+    }
+  }, [runBusy, refreshWorkspace]);
+
   const ingestInteraction = useCallback(
     async (payload: {
       externalInteractionId: string;
@@ -614,6 +626,7 @@ export function CiProvider({ children }: { children: React.ReactNode }) {
       refreshWorkspace,
       loadMultiIndustryDemo,
       loadTeluguDemoScenario,
+      loadShowcasePack,
       ingestInteraction,
       analyseInteraction,
       updateReviewStatus,
@@ -652,6 +665,7 @@ export function CiProvider({ children }: { children: React.ReactNode }) {
       refreshWorkspace,
       loadMultiIndustryDemo,
       loadTeluguDemoScenario,
+      loadShowcasePack,
       ingestInteraction,
       analyseInteraction,
       updateReviewStatus,
