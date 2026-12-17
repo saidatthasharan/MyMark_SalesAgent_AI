@@ -809,7 +809,7 @@ export interface TenantConfig {
 }
 
 export interface StorageStatusSummary {
-  storageMode: 'in_memory_sandbox';
+  storageMode: 'in_memory_sandbox' | 'filesystem_durable';
   persistenceBackedByProductionDb: boolean;
   disclosure: string;
   repositoryInterface: string;
