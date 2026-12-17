@@ -31,6 +31,74 @@ import { CI_MODEL_CONFIG, logModelFallback } from './modelConfig';
 const GEMINI_PRIMARY_MODEL = CI_MODEL_CONFIG.primary;
 const GEMINI_FALLBACK_MODEL = CI_MODEL_CONFIG.fallback;
 
+async function populateEnglishTranscriptTranslations(interaction: CompletedInteraction): Promise<void> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY' || process.env.CI_DISABLE_LLM === 'true') return;
+
+  const targets = interaction.segments
+    .filter((segment) =>
+      !segment.translationText &&
+      (segment.detectedLanguage !== 'en' || segment.communicationStyle !== 'english')
+    )
+    .slice(0, 24);
+  if (targets.length === 0) return;
+
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+  const payload = targets.map((segment) => ({
+    segmentId: segment.segmentId,
+    language: segment.detectedLanguage,
+    style: segment.communicationStyle,
+    text: segment.redactedText,
+  }));
+  const prompt = [
+    'Translate each post-call transcript segment into clear, faithful business English.',
+    'Preserve meaning, names, product terms, identifiers, dates, urgency and speaker intent.',
+    'For Telugu/Hindi/Tamil/Kannada/Malayalam code-mixed romanized speech, interpret the mixed-language phrase naturally.',
+    'Do not infer facts that are not in the segment. Keep the original text unchanged.',
+    'Return JSON only in this shape: {"translations":[{"segmentId":"...","translationText":"...","normalizedText":"..."}]}.',
+    JSON.stringify(payload),
+  ].join('\n');
+
+  const request = async (model: string) => {
+    const response = await ai.models.generateContent({
+      model,
+      contents: prompt,
+      config: {
+        responseMimeType: 'application/json',
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      },
+    });
+    const raw = response.text?.trim();
+    if (!raw) throw new Error('Translation model returned an empty response');
+    const parsed = JSON.parse(raw.replace(/^\`\`\`(?:json)?\s*/i, '').replace(/\`\`\`$/,''));
+    if (!Array.isArray(parsed.translations)) throw new Error('Translation response schema was invalid');
+    const byId = new Map<string, { translationText?: string; normalizedText?: string }>(
+      parsed.translations.map((item: { segmentId: string; translationText?: string; normalizedText?: string }) => [item.segmentId, item])
+    );
+    for (const segment of targets) {
+      const translated = byId.get(segment.segmentId);
+      if (translated?.translationText?.trim()) {
+        segment.translationText = translated.translationText.trim().slice(0, 4000);
+        segment.normalizedText = (translated.normalizedText || translated.translationText).trim().slice(0, 4000);
+      }
+    }
+  };
+
+  try {
+    await request(CI_MODEL_CONFIG.primary);
+  } catch (primaryError) {
+    logModelFallback({ event: 'primary_model_failed', model: CI_MODEL_CONFIG.primary, error: primaryError });
+    try {
+      await request(CI_MODEL_CONFIG.fallback);
+    } catch (fallbackError) {
+      logModelFallback({ event: 'fallback_model_failed', model: CI_MODEL_CONFIG.fallback, error: fallbackError });
+    }
+  }
+}
+
 function buildMultilingualSummary(
   interaction: CompletedInteraction,
   reportingLanguage: SupportedCiLanguage
@@ -633,6 +701,7 @@ export async function runPostInteractionAnalysis(params: {
   classification?: ClassificationOutcome;
 }): Promise<{ analysis: InteractionAnalysis; proposedActions: ProposedAction[] }> {
   const { interaction, tenantConfig, policyEvaluation } = params;
+  await populateEnglishTranscriptTranslations(interaction);
   const multilingual = buildMultilingualSummary(interaction, tenantConfig.reportingLanguage);
 
   const classification =
