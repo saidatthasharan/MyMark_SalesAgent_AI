@@ -203,6 +203,8 @@ export class ConversationIntelligenceStore {
         evalRuns: [],
       };
       this.repo.setTenantRecords(tenantId, bucket);
+      // Re-fetch the tracked repository view so every subsequent mutation is persisted.
+      bucket = this.repo.getTenantRecords(tenantId)!;
     }
     return bucket;
   }
