@@ -26,9 +26,10 @@ import {
 } from '../src/types/ci';
 import { classifyInteractionFromConfig, ClassificationOutcome } from './classificationService';
 import { computeIdempotencyKey } from './security';
+import { CI_MODEL_CONFIG, logModelFallback } from './modelConfig';
 
-const GEMINI_PRIMARY_MODEL = 'gemini-4-hydrogen';
-const GEMINI_FALLBACK_MODEL = 'gemini-2.5-flash';
+const GEMINI_PRIMARY_MODEL = CI_MODEL_CONFIG.primary;
+const GEMINI_FALLBACK_MODEL = CI_MODEL_CONFIG.fallback;
 
 function buildMultilingualSummary(
   interaction: CompletedInteraction,
@@ -600,8 +601,10 @@ Rules:
     if (text && text.length > 25) {
       return { summary: text, modelUsed: GEMINI_PRIMARY_MODEL };
     }
-  } catch {
-    // Fallback to gemini-2.5-flash on transient 503/overload
+    logModelFallback({ event: 'primary_model_empty', model: GEMINI_PRIMARY_MODEL });
+  } catch (error) {
+    logModelFallback({ event: 'primary_model_failed', model: GEMINI_PRIMARY_MODEL, error });
+    // Continue to the configured fallback model after a primary model failure.
   }
 
   try {
@@ -614,7 +617,9 @@ Rules:
     if (text && text.length > 25) {
       return { summary: text, modelUsed: GEMINI_FALLBACK_MODEL };
     }
-  } catch {
+    logModelFallback({ event: 'fallback_model_empty', model: GEMINI_FALLBACK_MODEL });
+  } catch (error) {
+    logModelFallback({ event: 'fallback_model_failed', model: GEMINI_FALLBACK_MODEL, error });
     return null;
   }
 
