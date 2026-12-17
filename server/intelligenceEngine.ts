@@ -953,6 +953,7 @@ export async function runPostInteractionAnalysis(params: {
     executedAt: new Date().toISOString(),
     externalReferenceId: brief.briefId,
     executionSummary: 'Internal intelligence brief stored with verified citation references.',
+    evidenceIds: selectEvidenceForAction('create_internal_summary'),
   });
 
   // Tier 2: Internal low-risk queue routing or human triage task
@@ -986,7 +987,7 @@ export async function runPostInteractionAnalysis(params: {
       priority: routingDecision.priority,
       requiresHumanTriage,
     },
-    evidenceIds,
+    evidenceIds: selectEvidenceForAction(isTriageAction ? 'create_human_triage_task' : 'route_to_department_queue'),
     policyDocIds,
   });
 
@@ -1022,10 +1023,10 @@ export async function runPostInteractionAnalysis(params: {
             : 'interaction_summary',
         subject: brief.headline,
         sentiment: sentiment.label,
-        evidenceIds: selectEvidenceForAction('create_internal_summary'),
+          evidenceIds: selectEvidenceForAction('publish_crm_activity'),
         isSandbox: true,
       },
-      evidenceIds: selectEvidenceForAction('create_internal_summary'),
+      evidenceIds: selectEvidenceForAction('publish_crm_activity'),
       policyDocIds,
     });
   }
