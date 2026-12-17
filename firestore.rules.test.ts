@@ -91,6 +91,10 @@ describe('Firestore Security Rules & Blueprint Verification (Dirty Dozen Invaria
     expect(rules).toContain('match /evidence/{evidenceId}');
     expect(rules).toContain('match /executions/{executionId}');
     expect(rules).toContain("incoming().actionTier != 'restricted'");
+    expect(rules).toContain("incoming().approvalState == 'blocked'");
+    expect(rules).toContain("incoming().status == 'blocked_restricted'");
+    expect(rules).not.toContain("incoming().approvalState == 'blocked_restricted'");
+    expect(rules).not.toContain("incoming().executionStatus != 'completed'");
     const immutableMatches = rules.match(/allow update, delete: if false;/g) ?? [];
     expect(immutableMatches.length).toBeGreaterThanOrEqual(6);
   });
