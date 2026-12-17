@@ -35,6 +35,10 @@ describe('MyMark CI — Controlled MVP Vertical Slice (Telugu-English Loan Appli
     expect(bundle.correlation?.crmRecord?.customerId).toBe('CUST-HYD-8842');
     expect(bundle.correlation?.erpRecords[0].applicationId).toBe('APP-PL-2026-4419');
     expect(bundle.correlation?.erpRecords[0].slaBreached).toBe(true);
+    expect(bundle.policyEvaluation?.slaBreachedConfirmed).toBe(true);
+    expect(bundle.policyEvaluation?.complianceStatus).toBe('sla_breached');
+    expect(bundle.policyEvaluation?.requiresHumanReview).toBe(true);
+    expect(bundle.analysis?.identifiedRisks?.some((risk) => risk.riskType === 'sla_breach' && risk.evidenceIds.length > 0)).toBe(true);
 
     // 4. Approved policy retrieval + explicit skipping of expired & draft policies
     expect(bundle.policyEvaluation?.appliedPolicies.some((p) => p.docId === 'POL-LOAN-APP-04')).toBe(
