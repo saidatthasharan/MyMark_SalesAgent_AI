@@ -528,6 +528,17 @@ export interface ExternalHandoffRecord {
   isSandbox: boolean;
 }
 
+export interface IdentifiedRisk {
+  riskId: string;
+  riskType: 'sla_breach' | 'renewal_churn_risk' | 'urgent_incident' | 'breached_commitment' | 'policy_gap';
+  severity: 'low' | 'medium' | 'high' | 'critical';
+  title: string;
+  description: string;
+  evidenceIds: string[];
+  targetQueue?: string;
+  requiresHumanReview: boolean;
+}
+
 export interface InteractionAnalysis {
   analysisId: string;
   interactionId: string;
@@ -559,6 +570,7 @@ export interface InteractionAnalysis {
   issueCategory: string;
   isAmbiguousCategory: boolean;
   humanReviewRequired: boolean;
+  identifiedRisks?: IdentifiedRisk[];
   extractedFacts: ExtractedFact[];
   commitments: CommitmentItem[];
   observableSignals: {
