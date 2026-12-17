@@ -76,7 +76,7 @@ async function populateEnglishTranscriptTranslations(interaction: CompletedInter
     const parsed = JSON.parse(raw.replace(/^\`\`\`(?:json)?\s*/i, '').replace(/\`\`\`$/,''));
     if (!Array.isArray(parsed.translations)) throw new Error('Translation response schema was invalid');
     const byId = new Map<string, { translationText?: string; normalizedText?: string }>(
-      parsed.translations.map((item: { segmentId: string; translationText?: string; normalizedText?: string }) => [item.segmentId, item])
+      parsed.translations.map((item: { segmentId: string; translationText?: string; normalizedText?: string }) => [item.segmentId, item] as const)
     );
     for (const segment of targets) {
       const translated = byId.get(segment.segmentId);
@@ -759,7 +759,7 @@ export async function runPostInteractionAnalysis(params: {
     complianceObservations.push(`Policy conflict (${conflict.resolutionStatus}): ${conflict.detail}`);
   }
 
-  const identifiedRisks: InteractionAnalysis['identifiedRisks'] = [];
+  const identifiedRisks: NonNullable<InteractionAnalysis['identifiedRisks']> = [];
   if (policyEvaluation.slaBreachedConfirmed) {
     const erpBreach = interaction.correlation.erpRecords.find((record) => record.slaBreached);
     const transcriptEvidence = interaction.segments.find((seg) => /\b(outage|broken|blocked|urgent|breach|down|failed)\b/i.test(seg.redactedText));
