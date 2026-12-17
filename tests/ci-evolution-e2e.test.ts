@@ -97,6 +97,8 @@ describe('MyMark Conversation Intelligence — MVP Evolution Acceptance & Regres
     expect(analysis.explicitRequirements.length).toBeGreaterThan(0);
     expect(analysis.commitments.some((c) => c.status === 'breached_verified')).toBe(true);
     expect(analysis.commitments.some((c) => c.requestedDeadline)).toBe(true);
+    expect(analysis.commitments.some((c) => c.commitmentType === 'customer_requested_deadline' && c.obligatedParty === 'company' && c.promisedBy === 'company')).toBe(true);
+    expect(analysis.identifiedRisks?.some((risk) => risk.riskType === 'sla_breach' && risk.severity === 'critical' && risk.evidenceIds.length > 0)).toBe(true);
     expect(analysis.evidenceVerificationPassed).toBe(true);
     expect(analysis.evidenceReferences.some((e) => e.classification === 'customer_stated')).toBe(true);
     expect(analysis.evidenceReferences.some((e) => e.classification === 'agent_stated')).toBe(true);
@@ -117,6 +119,9 @@ describe('MyMark Conversation Intelligence — MVP Evolution Acceptance & Regres
     expect(riqAct).toBeDefined();
     expect(crmAct!.handoffCategory).toBe('crm_activity_publication');
     expect(riqAct!.handoffCategory).toBe('resolveiq_issue_handoff');
+    expect(riqAct!.evidenceIds.length).toBeGreaterThan(0);
+    expect(crmAct!.evidenceIds.length).toBeGreaterThan(0);
+    expect(crmAct!.evidenceIds).not.toEqual(riqAct!.evidenceIds);
 
     // 9. Enforce approval workflow: analyst role MUST be denied (403)
     const deniedRes = await handleCiRequest({
