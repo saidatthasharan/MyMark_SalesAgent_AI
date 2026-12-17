@@ -39,6 +39,40 @@ describe('MyMark Conversation Intelligence — MVP Evolution Acceptance & Regres
     ciStore.resetAll();
   });
 
+  it('loads and analyses the eight-record showcase pack in the sandbox tenant idempotently', async () => {
+    const first = await handleCiRequest({
+      method: 'POST',
+      subPath: '/demo/showcase-pack',
+      headers: ADMIN_HEADERS,
+      rawBody: '{}',
+      query: {},
+      body: {},
+    });
+    expect(first.status).toBe(200);
+    const firstBody = payloadObj(first.payload) as {
+      count: number;
+      results: { wasDuplicate: boolean; interaction: CompletedInteraction; analysis: InteractionAnalysis; actions: ProposedAction[] }[];
+    };
+    expect(firstBody.count).toBe(8);
+    expect(firstBody.results).toHaveLength(8);
+    expect(firstBody.results.every((result) => result.analysis && result.actions)).toBe(true);
+    expect(firstBody.results.some((result) => result.analysis.identifiedRisks?.some((risk) => risk.riskType === 'sla_breach'))).toBe(true);
+    expect(firstBody.results.some((result) => result.interaction.correlation.status === 'ambiguous_multiple_matches')).toBe(true);
+
+    const second = await handleCiRequest({
+      method: 'POST',
+      subPath: '/demo/showcase-pack',
+      headers: ADMIN_HEADERS,
+      rawBody: '{}',
+      query: {},
+      body: {},
+    });
+    expect(second.status).toBe(200);
+    const secondBody = payloadObj(second.payload) as { count: number; results: { wasDuplicate: boolean }[] };
+    expect(secondBody.count).toBe(8);
+    expect(secondBody.results.every((result) => result.wasDuplicate)).toBe(true);
+  });
+
   it('executes full 13-step acceptance flow (Enterprise SaaS -> Evidence -> CRM Activity -> ResolveIQ Handoff -> Audit)', async () => {
     // 1-2. Ingest realistic completed meeting transcript with source & verified customer IDs
     const ingestRes = await handleCiRequest({
