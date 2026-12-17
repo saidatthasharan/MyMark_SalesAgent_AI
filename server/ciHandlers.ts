@@ -402,7 +402,7 @@ export async function handleCiRequest(req: CiHttpRequest): Promise<CiHttpRespons
         operationalRecord?: { recordId?: string };
       };
       const packPath = path.resolve(process.cwd(), 'demo/ci-showcase-pack.json');
-      const pack = JSON.parse(fs.readFileSync(packPath, 'utf8')) as { records: ShowcaseRecord[] };
+      const pack = JSON.parse(fs.readFileSync(packPath, 'utf8')) as { packName: string; packVersion: string; records: ShowcaseRecord[] };
       const results = [];
 
       for (const record of pack.records) {
