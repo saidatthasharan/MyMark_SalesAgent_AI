@@ -382,10 +382,10 @@ export async function handleCiRequest(req: CiHttpRequest): Promise<CiHttpRespons
     if (method === 'POST' && subPath === '/demo/showcase-pack') {
       assertPermission(effectiveCaller, 'ingest_interaction');
       if (principal.tenantId !== SANDBOX_TENANT_ID) {
-        throw new AuthError(403, 'SHOWCASE_SANDBOX_ONLY', 'The Showcase Pack can be loaded only into the MyMark sandbox workspace.');
+        throw new AuthError('The Showcase Pack can be loaded only into the MyMark sandbox workspace.', 403, 'SHOWCASE_SANDBOX_ONLY');
       }
       if (principal.role !== 'tenant_admin' && principal.role !== 'ops_manager') {
-        throw new AuthError(403, 'SHOWCASE_ADMIN_REQUIRED', 'A tenant administrator or operations manager must load the Showcase Pack.');
+        throw new AuthError('A tenant administrator or operations manager must load the Showcase Pack.', 403, 'SHOWCASE_ADMIN_REQUIRED');
       }
 
       type ShowcaseRecord = {
