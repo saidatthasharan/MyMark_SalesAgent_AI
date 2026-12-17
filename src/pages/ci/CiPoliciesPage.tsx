@@ -55,6 +55,8 @@ export function CiPoliciesPage() {
           policyGap: evalRes.policyGapDetected,
           policyGapMessage: evalRes.policyGapMessage,
           requiresReview: evalRes.requiresHumanReview,
+          slaBreachedConfirmed: evalRes.slaBreachedConfirmed,
+          slaTargetHours: evalRes.slaTargetHours,
           evidenceCount: analysis.evidenceReferences.length,
         };
       })
@@ -303,7 +305,12 @@ export function CiPoliciesPage() {
                       )}
                     </td>
                     <td className="py-3.5 px-4 align-top">
-                      {row.conflicts.length > 0 ? (
+                      {row.slaBreachedConfirmed ? (
+                        <StatusText
+                          tone="error"
+                          label={`SLA breached${row.slaTargetHours ? ` (target ${row.slaTargetHours}h)` : ''}`}
+                        />
+                      ) : row.conflicts.length > 0 ? (
                         <StatusText
                           tone="error"
                           label={`${row.conflicts.length} rule conflict`}
@@ -317,7 +324,7 @@ export function CiPoliciesPage() {
                     <td className="py-3.5 px-4 align-top">
                       <StatusText
                         tone={row.requiresReview ? 'warn' : 'neutral'}
-                        label={row.requiresReview ? 'Yes — review needed' : 'No'}
+                        label={row.slaBreachedConfirmed ? 'Yes — SLA breach' : row.requiresReview ? 'Yes — review needed' : 'No'}
                       />
                     </td>
                     <td className="py-3.5 px-4 align-top text-right whitespace-nowrap">
