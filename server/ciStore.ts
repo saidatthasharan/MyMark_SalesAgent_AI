@@ -47,9 +47,9 @@ import { runPostInteractionAnalysis } from './intelligenceEngine';
 import { createSeedPolicies, evaluatePoliciesForInteraction } from './policyEngine';
 import {
   CiRepository,
-  InMemoryCiRepository,
   TenantWorkspaceRecords,
 } from './repositories/ciRepository';
+import { createDefaultCiRepository } from './repositories/fileSystemCiRepository';
 
 export interface SimpleActor {
   uid?: string;
@@ -186,7 +186,7 @@ const EVAL_BENCHMARKS: EvaluationBenchmark[] = [
 ];
 
 export class ConversationIntelligenceStore {
-  constructor(private readonly repo: CiRepository = new InMemoryCiRepository()) {}
+  constructor(private readonly repo: CiRepository = createDefaultCiRepository()) {}
 
   private ensureTenant(tenantId: string): TenantWorkspaceRecords {
     let bucket = this.repo.getTenantRecords(tenantId);
