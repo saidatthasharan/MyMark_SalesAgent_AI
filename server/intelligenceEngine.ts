@@ -1017,12 +1017,11 @@ export async function runPostInteractionAnalysis(params: {
       urgency: classification.urgency,
       evidenceCount: evidenceIndex.length,
     },
-    evidenceIds,
+    evidenceIds: selectEvidenceForAction('create_internal_summary'),
     policyDocIds,
     executedAt: new Date().toISOString(),
     externalReferenceId: brief.briefId,
     executionSummary: 'Internal intelligence brief stored with verified citation references.',
-    evidenceIds: selectEvidenceForAction('create_internal_summary'),
   });
 
   // Tier 2: Internal low-risk queue routing or human triage task
