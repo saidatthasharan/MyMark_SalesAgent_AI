@@ -311,7 +311,7 @@ function extractDimensionsAndCommitments(
 
       const deadlineMatch = text.match(deadlinePattern);
       if (deadlineMatch) {
-        const isCustomerPromise = /\\b(i(?:'ll| will)|we(?:'ll| will)|will send|will provide|will submit|will share)\\b/i.test(text) && /\\b(po|document|certificate|details|file|information|form)\\b/i.test(text);
+        const isCustomerPromise = /\b(i(?:'ll| will)|we(?:'ll| will)|will send|will provide|will submit|will share)\b/i.test(text) && /\b(po|document|certificate|details|file|information|form)\b/i.test(text);
         commitments.push({
           commitmentId: `cmt_req_${seg.segmentId}`,
           description: isCustomerPromise
@@ -693,7 +693,7 @@ export async function runPostInteractionAnalysis(params: {
   const identifiedRisks: InteractionAnalysis['identifiedRisks'] = [];
   if (policyEvaluation.slaBreachedConfirmed) {
     const erpBreach = interaction.correlation.erpRecords.find((record) => record.slaBreached);
-    const transcriptEvidence = interaction.segments.find((seg) => /\\b(outage|broken|blocked|urgent|breach|down|failed)\\b/i.test(seg.redactedText));
+    const transcriptEvidence = interaction.segments.find((seg) => /\b(outage|broken|blocked|urgent|breach|down|failed)\b/i.test(seg.redactedText));
     const evidenceIds = [
       ...(erpBreach ? [`EV-${erpBreach.recordId.toUpperCase()}`] : []),
       ...(transcriptEvidence ? [`EV-${transcriptEvidence.segmentId.toUpperCase()}`] : []),
@@ -712,7 +712,7 @@ export async function runPostInteractionAnalysis(params: {
       requiresHumanReview: true,
     });
   }
-  const renewalEvidence = interaction.segments.filter((seg) => /\\b(renewal|renew|churn|cancel|switch vendor|vendor replacement|reconsider|warna.*risk|risk.*renewal)\\b/i.test(seg.redactedText));
+  const renewalEvidence = interaction.segments.filter((seg) => /\b(renewal|renew|churn|cancel|switch vendor|vendor replacement|reconsider|warna.*risk|risk.*renewal)\b/i.test(seg.redactedText));
   const churnRule = tenantConfig.escalationRules.find((rule) => /renewal|churn|vendor replacement/i.test(rule.triggerLabel));
   if (renewalEvidence.length > 0 && churnRule) {
     identifiedRisks.push({
@@ -726,7 +726,7 @@ export async function runPostInteractionAnalysis(params: {
       requiresHumanReview: churnRule.requiresApproval,
     });
   }
-  const urgentEvidence = interaction.segments.filter((seg) => /\\b(urgent|immediately|asap|today eod|production outage|240 engineers blocked)\\b/i.test(seg.redactedText));
+  const urgentEvidence = interaction.segments.filter((seg) => /\b(urgent|immediately|asap|today eod|production outage|240 engineers blocked)\b/i.test(seg.redactedText));
   if (classification.urgency === 'urgent' && urgentEvidence.length > 0 && !policyEvaluation.slaBreachedConfirmed) {
     identifiedRisks.push({
       riskId: `risk_urgent_${interaction.interactionId}`,
