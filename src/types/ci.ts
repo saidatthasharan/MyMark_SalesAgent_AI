@@ -334,6 +334,7 @@ export interface PolicyConflict {
 }
 
 export interface PolicyEvaluationResult {
+  complianceStatus?: 'compliant' | 'sla_breached' | 'conflict_detected' | 'policy_gap';
   appliedPolicies: {
     docId: string;
     version: string;
@@ -395,6 +396,9 @@ export interface CommitmentItem {
   commitmentId: string;
   description: string;
   promisedBy: 'company' | 'customer';
+  commitmentType?: 'company_promise' | 'customer_requested_deadline' | 'customer_promise' | 'sla_obligation';
+  obligatedParty?: 'company' | 'customer' | 'unconfirmed';
+  requestedBy?: 'company' | 'customer';
   ownerName?: string;
   requestedDeadline?: string;
   status: 'open' | 'breached_verified' | 'fulfilled' | 'needs_verification';
