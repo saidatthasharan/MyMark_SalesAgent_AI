@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   BookOpen,
   ClipboardCheck,
   FileSearch,
   FlaskConical,
+  HelpCircle,
   Inbox,
   LayoutDashboard,
   Link2,
@@ -16,27 +17,55 @@ import {
   X,
 } from 'lucide-react';
 import { CiModuleKey, useCi } from './context/CiContext';
-import { Banner, Button } from './components/ui/Primitives';
-import { CiOverviewPage } from './pages/ci/CiOverviewPage';
-import { CiInboxPage } from './pages/ci/CiInboxPage';
-import { CiIntelligencePage } from './pages/ci/CiIntelligencePage';
-import { CiActionsPage } from './pages/ci/CiActionsPage';
-import { CiPulsePage } from './pages/ci/CiPulsePage';
-import { CiPoliciesPage } from './pages/ci/CiPoliciesPage';
-import { CiIntegrationsPage } from './pages/ci/CiIntegrationsPage';
-import { CiEvaluationPage } from './pages/ci/CiEvaluationPage';
-import { CiSettingsPage } from './pages/ci/CiSettingsPage';
+import { Banner, Button, PageSkeleton } from './components/ui/Primitives';
+import { OnboardingGuideModal } from './components/ui/OnboardingGuideModal';
+import { getRoleDisplayName, isConversationNeedingReview } from './lib/businessLabels';
 
-const NAV_ITEMS: { key: CiModuleKey; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { key: 'overview', label: 'Intelligence Overview', icon: LayoutDashboard },
-  { key: 'inbox', label: 'Interaction Inbox', icon: Inbox },
-  { key: 'intelligence', label: 'Interaction Intelligence', icon: FileSearch },
-  { key: 'actions', label: 'Findings & Actions', icon: ClipboardCheck },
-  { key: 'pulse', label: 'Customer Pulse', icon: Activity },
-  { key: 'policies', label: 'Policy & Knowledge', icon: BookOpen },
-  { key: 'integrations', label: 'CRM / ERP Integrations', icon: Link2 },
-  { key: 'evaluation', label: 'Evaluation & QA', icon: FlaskConical },
-  { key: 'settings', label: 'Settings & Audit', icon: Settings },
+// Lazy-load each module so initial page load stays fast and bundle chunks split cleanly
+const CiOverviewPage = lazy(() =>
+  import('./pages/ci/CiOverviewPage').then((m) => ({ default: m.CiOverviewPage }))
+);
+const CiInboxPage = lazy(() =>
+  import('./pages/ci/CiInboxPage').then((m) => ({ default: m.CiInboxPage }))
+);
+const CiIntelligencePage = lazy(() =>
+  import('./pages/ci/CiIntelligencePage').then((m) => ({ default: m.CiIntelligencePage }))
+);
+const CiActionsPage = lazy(() =>
+  import('./pages/ci/CiActionsPage').then((m) => ({ default: m.CiActionsPage }))
+);
+const CiPulsePage = lazy(() =>
+  import('./pages/ci/CiPulsePage').then((m) => ({ default: m.CiPulsePage }))
+);
+const CiPoliciesPage = lazy(() =>
+  import('./pages/ci/CiPoliciesPage').then((m) => ({ default: m.CiPoliciesPage }))
+);
+const CiIntegrationsPage = lazy(() =>
+  import('./pages/ci/CiIntegrationsPage').then((m) => ({ default: m.CiIntegrationsPage }))
+);
+const CiEvaluationPage = lazy(() =>
+  import('./pages/ci/CiEvaluationPage').then((m) => ({ default: m.CiEvaluationPage }))
+);
+const CiSettingsPage = lazy(() =>
+  import('./pages/ci/CiSettingsPage').then((m) => ({ default: m.CiSettingsPage }))
+);
+
+const ONBOARDING_STORAGE_KEY = 'mymark_ci_onboarding_seen_v1';
+
+const NAV_ITEMS: {
+  key: CiModuleKey;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  { key: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { key: 'inbox', label: 'Customer Conversations', icon: Inbox },
+  { key: 'intelligence', label: 'Conversation Insights', icon: FileSearch },
+  { key: 'actions', label: 'Recommended Actions', icon: ClipboardCheck },
+  { key: 'pulse', label: 'Customer Feedback Trends', icon: Activity },
+  { key: 'policies', label: 'Business Rules & Guidelines', icon: BookOpen },
+  { key: 'integrations', label: 'Connected Business Systems', icon: Link2 },
+  { key: 'evaluation', label: 'Quality & Accuracy', icon: FlaskConical },
+  { key: 'settings', label: 'Organisation Settings', icon: Settings },
 ];
 
 export default function App() {
@@ -58,50 +87,84 @@ export default function App() {
   } = useCi();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+
+  const isAuthenticated = Boolean(firebaseUser || sandboxPreviewActive);
+
+  useEffect(() => {
+    if (!isAuthenticated || !workspace) return;
+    try {
+      const seen = window.localStorage.getItem(ONBOARDING_STORAGE_KEY);
+      if (!seen) {
+        setGuideOpen(true);
+      }
+    } catch {
+      // Ignore storage access restrictions in private iframes
+    }
+  }, [isAuthenticated, workspace]);
+
+  const dismissGuide = () => {
+    setGuideOpen(false);
+    try {
+      window.localStorage.setItem(ONBOARDING_STORAGE_KEY, '1');
+    } catch {
+      // Ignore storage write errors
+    }
+  };
+
+  const { pendingApprovalCount, reviewRequiredCount } = useMemo(() => {
+    const actions = workspace?.actions ?? [];
+    const interactions = workspace?.interactions ?? [];
+    return {
+      pendingApprovalCount: actions.filter((a) => a.status === 'proposed' && a.requiresApproval)
+        .length,
+      reviewRequiredCount: interactions.filter((i) => isConversationNeedingReview(i)).length,
+    };
+  }, [workspace]);
 
   if (!authReady) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
         <div className="text-center space-y-2">
           <p className="text-sm font-semibold text-slate-900">MyMark Conversation Intelligence</p>
-          <p className="text-xs text-slate-500">Verifying authentication session...</p>
+          <p className="text-xs text-slate-500">Checking your workspace session...</p>
         </div>
       </div>
     );
   }
 
   // Unauthenticated Entry Gate (Firebase Auth + Explicit Sandbox Preview)
-  if (!firebaseUser && !sandboxPreviewActive) {
+  if (!isAuthenticated) {
     return (
       <div className="min-h-screen bg-slate-50 flex flex-col justify-between">
         <main className="flex-1 flex items-center justify-center p-6">
           <div className="w-full max-w-xl bg-white border border-slate-200 rounded-lg p-8 space-y-6">
             <div className="space-y-2">
-              <p className="text-xs font-medium text-blue-700">MyMark Ecosystem</p>
+              <p className="text-xs font-medium text-blue-700">MyMark Business Suite</p>
               <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
                 MyMark Conversation Intelligence
               </h1>
               <p className="text-sm text-slate-600 leading-relaxed">
-                Turn customer conversations into evidence-backed intelligence and actionable
-                business outcomes.
+                Turn customer conversations into evidence-backed insights and clear next steps for
+                your teams.
               </p>
             </div>
 
             <div className="border-t border-slate-200/80 pt-5 space-y-2.5 text-xs text-slate-600 leading-relaxed">
-              <p className="font-semibold text-slate-900">Ecosystem Boundaries</p>
+              <p className="font-semibold text-slate-900">How it works with your business systems</p>
               <p>
-                • Processes completed interactions (voice, meetings, email, chat, webhooks) with
-                citation verification, policy governance, and multilingual understanding.
+                • Analyses completed calls, meetings, emails and support chats to highlight
+                customer concerns, commitments and recommended follow-ups.
               </p>
               <p>
-                • Integrates with <span className="font-medium text-slate-800">MyMark CRM</span>{' '}
-                (account master data &amp; approved activity sync) and{' '}
-                <span className="font-medium text-slate-800">MyMark ResolveIQ</span> (issue
-                resolution lifecycle &amp; SLAs) without duplicating either platform.
+                • Connects with <span className="font-medium text-slate-800">MyMark CRM</span> for
+                customer records and{' '}
+                <span className="font-medium text-slate-800">MyMark ResolveIQ</span> for issue
+                resolution — without replacing either system.
               </p>
             </div>
 
-            {error && <Banner tone="error" title="Authentication" message={error} />}
+            {error && <Banner tone="error" title="Sign-in issue" message={error} />}
 
             <div className="flex flex-col sm:flex-row gap-3 pt-1">
               <Button
@@ -111,7 +174,7 @@ export default function App() {
                 onClick={() => void signInWithGoogle()}
               >
                 <ShieldCheck className="w-4 h-4" />
-                Sign in with Google (Firebase Auth)
+                Sign in with Google
               </Button>
               <Button
                 variant="secondary"
@@ -119,13 +182,13 @@ export default function App() {
                 className="flex-1"
                 onClick={enterSandboxPreview}
               >
-                Enter Sandbox Preview
+                Try Sandbox Preview
               </Button>
             </div>
 
             <p className="text-[11px] text-slate-500 leading-relaxed">
-              Sandbox Preview operates in an isolated in-memory workspace with clearly marked
-              Sandbox CRM/ResolveIQ adapters and zero live external system mutations.
+              Sandbox Preview uses a safe, isolated practice workspace so you can explore every
+              feature without affecting live customer records.
             </p>
           </div>
         </main>
@@ -134,10 +197,11 @@ export default function App() {
   }
 
   const currentNav = NAV_ITEMS.find((n) => n.key === activeModule) ?? NAV_ITEMS[0];
-  const pendingApprovalCount =
-    workspace?.actions.filter((a) => a.status === 'proposed' && a.requiresApproval).length ?? 0;
 
   const renderPage = () => {
+    if (loading && !workspace) {
+      return <PageSkeleton />;
+    }
     switch (activeModule) {
       case 'overview':
         return <CiOverviewPage />;
@@ -167,11 +231,12 @@ export default function App() {
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-[#0F172A] text-slate-100 border-r border-slate-800 sticky top-0 h-screen">
         <div className="px-5 py-5 border-b border-slate-800/90">
-          <p className="text-sm font-bold text-white tracking-tight whitespace-nowrap">
-            MyMark Conversation Intelligence
+          <p className="text-[11px] font-medium text-blue-400 tracking-wide">MyMark</p>
+          <p className="text-sm font-bold text-white tracking-tight mt-0.5 leading-snug">
+            Conversation Intelligence
           </p>
           <p className="text-[11px] text-slate-400 mt-1 truncate">
-            {workspace?.tenantConfig.industryDomain || 'Enterprise Intelligence Layer'}
+            {workspace?.tenantConfig.industryDomain || 'Customer Conversation Workspace'}
           </p>
         </div>
 
@@ -179,6 +244,13 @@ export default function App() {
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeModule === item.key;
+            const count =
+              item.key === 'actions'
+                ? pendingApprovalCount
+                : item.key === 'inbox'
+                  ? reviewRequiredCount
+                  : 0;
+
             return (
               <button
                 key={item.key}
@@ -191,12 +263,19 @@ export default function App() {
                 }`}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
-                  <Icon className="w-4 h-4 shrink-0 text-slate-400" aria-hidden="true" />
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${isActive ? 'text-blue-400' : 'text-slate-400'}`}
+                    aria-hidden="true"
+                  />
                   <span className="truncate">{item.label}</span>
                 </span>
-                {item.key === 'actions' && pendingApprovalCount > 0 && (
-                  <span className="font-mono text-[11px] text-amber-300 tabular-nums">
-                    {pendingApprovalCount}
+                {count > 0 && (
+                  <span
+                    className={`font-mono text-[11px] tabular-nums shrink-0 ${
+                      item.key === 'actions' ? 'text-amber-300' : 'text-slate-300'
+                    }`}
+                  >
+                    {count}
                   </span>
                 )}
               </button>
@@ -210,8 +289,8 @@ export default function App() {
               {workspace?.principal.displayName || firebaseUser?.displayName || 'Workspace User'}
             </p>
             <p className="text-[11px] text-slate-400 truncate">
-              {workspace?.principal.role.replace(/_/g, ' ') || 'tenant admin'} ·{' '}
-              {workspace?.principal.authMode === 'sandbox_preview' ? 'Sandbox' : 'Firebase Auth'}
+              {getRoleDisplayName(workspace?.principal.role ?? 'tenant_admin')} ·{' '}
+              {workspace?.principal.authMode === 'sandbox_preview' ? 'Sandbox' : 'Signed in'}
             </p>
           </div>
           <button
@@ -234,7 +313,10 @@ export default function App() {
           />
           <aside className="relative w-64 max-w-[82vw] bg-[#0F172A] text-slate-100 flex flex-col h-full">
             <div className="flex items-center justify-between px-4 py-4 border-b border-slate-800">
-              <span className="text-sm font-bold text-white">MyMark CI</span>
+              <div>
+                <p className="text-[10px] font-medium text-blue-400">MyMark</p>
+                <span className="text-sm font-bold text-white">Conversation Intelligence</span>
+              </div>
               <button
                 type="button"
                 aria-label="Close navigation"
@@ -285,7 +367,7 @@ export default function App() {
             <div className="min-w-0">
               <div className="flex items-center gap-2 text-xs text-slate-500 truncate">
                 <span className="truncate">
-                  {workspace?.tenantConfig.organizationName || 'MyMark Enterprise Workspace'}
+                  {workspace?.tenantConfig.organizationName || 'MyMark Workspace'}
                 </span>
                 <span aria-hidden="true">/</span>
                 <span className="text-slate-900 font-semibold truncate">{currentNav.label}</span>
@@ -293,7 +375,11 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <Button variant="ghost" size="sm" onClick={() => setGuideOpen(true)}>
+              <HelpCircle className="w-3.5 h-3.5" />
+              Quick Guide
+            </Button>
             <Button
               variant="secondary"
               size="sm"
@@ -310,7 +396,7 @@ export default function App() {
           {error && (
             <Banner
               tone="error"
-              title="Action Error"
+              title="Something needs attention"
               message={error}
               action={
                 <Button variant="ghost" size="sm" onClick={clearMessages}>
@@ -322,7 +408,7 @@ export default function App() {
           {notice && (
             <Banner
               tone="success"
-              title="Update"
+              title="Done"
               message={notice}
               action={
                 <Button variant="ghost" size="sm" onClick={clearMessages}>
@@ -332,9 +418,11 @@ export default function App() {
             />
           )}
 
-          {renderPage()}
+          <Suspense fallback={<PageSkeleton />}>{renderPage()}</Suspense>
         </main>
       </div>
+
+      <OnboardingGuideModal open={guideOpen} onClose={dismissGuide} onFinish={dismissGuide} />
     </div>
   );
 }

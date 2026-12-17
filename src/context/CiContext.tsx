@@ -1,4 +1,12 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   onAuthStateChanged,
   signInWithPopup,
@@ -7,14 +15,17 @@ import {
 } from 'firebase/auth';
 import { auth as firebaseAuth, googleProvider } from '../lib/firebase';
 import {
+  ActionHandoffCategory,
   CiRole,
   CiWorkspaceSnapshot,
   IndustryPresetId,
   InteractionChannel,
   InteractionSourceType,
   PolicyApprovalStatus,
+  SentimentLabel,
   SupportedCiLanguage,
   TenantConfig,
+  UrgencyLevel,
 } from '../types/ci';
 import {
   analyseInteractionById,
@@ -33,6 +44,12 @@ import {
   updateCiTenantConfig,
   updateInteractionReviewStatus,
 } from '../lib/ciApiClient';
+import {
+  BusinessConversationStatus,
+  getLanguageDisplayName,
+  getPriorityMeta,
+  getRuleStatusMeta,
+} from '../lib/businessLabels';
 
 export type CiModuleKey =
   | 'overview'
@@ -51,6 +68,15 @@ export type MultiIndustryScenario =
   | 'logistics'
   | 'ambiguous_category';
 
+export interface InboxPresetFilter {
+  status?: BusinessConversationStatus | 'all';
+  sentiment?: SentimentLabel | 'all';
+  priority?: UrgencyLevel | 'all';
+  search?: string;
+}
+
+export type ActionsPresetFilter = 'all' | 'pending_approval' | ActionHandoffCategory;
+
 interface CiContextValue {
   firebaseUser: FirebaseUser | null;
   authReady: boolean;
@@ -59,6 +85,8 @@ interface CiContextValue {
   activeTenantId: string;
   activeModule: CiModuleKey;
   selectedInteractionId: string | null;
+  inboxPresetFilter: InboxPresetFilter | null;
+  actionsPresetFilter: ActionsPresetFilter | null;
   workspace: CiWorkspaceSnapshot | null;
   loading: boolean;
   busyAction: string | null;
@@ -66,6 +94,11 @@ interface CiContextValue {
   notice: string | null;
   setActiveModule: (module: CiModuleKey) => void;
   setSelectedInteractionId: (id: string | null) => void;
+  openConversation: (interactionId: string) => void;
+  navigateToInbox: (filter?: InboxPresetFilter) => void;
+  navigateToActions: (filter?: ActionsPresetFilter) => void;
+  clearInboxPresetFilter: () => void;
+  clearActionsPresetFilter: () => void;
   setActiveRole: (role: CiRole) => void;
   setActiveTenantId: (tenantId: string) => void;
   signInWithGoogle: () => Promise<void>;
@@ -130,6 +163,13 @@ interface CiContextValue {
 
 const CiContext = createContext<CiContextValue | null>(null);
 
+const SCENARIO_LABELS: Record<MultiIndustryScenario, string> = {
+  enterprise_saas: 'Enterprise SaaS',
+  healthcare: 'Healthcare',
+  logistics: 'Logistics',
+  ambiguous_category: 'General Review',
+};
+
 export function CiProvider({ children }: { children: React.ReactNode }) {
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -138,11 +178,15 @@ export function CiProvider({ children }: { children: React.ReactNode }) {
   const [activeTenantId, setActiveTenantId] = useState<string>('tenant_mymark_sandbox');
   const [activeModule, setActiveModule] = useState<CiModuleKey>('overview');
   const [selectedInteractionId, setSelectedInteractionId] = useState<string | null>(null);
+  const [inboxPresetFilter, setInboxPresetFilter] = useState<InboxPresetFilter | null>(null);
+  const [actionsPresetFilter, setActionsPresetFilter] = useState<ActionsPresetFilter | null>(null);
   const [workspace, setWorkspace] = useState<CiWorkspaceSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const refreshInFlightRef = useRef<Promise<void> | null>(null);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(firebaseAuth, (user) => {
@@ -164,29 +208,48 @@ export function CiProvider({ children }: { children: React.ReactNode }) {
   }, [firebaseUser, sandboxPreviewActive, activeRole, activeTenantId]);
 
   const refreshWorkspace = useCallback(async () => {
-    const authCfg = await getAuthConfig();
-    if (!authCfg) {
-      setWorkspace(null);
-      return;
+    if (refreshInFlightRef.current) {
+      return refreshInFlightRef.current;
     }
-    setLoading(true);
-    setError(null);
-    try {
-      const snap = await fetchCiWorkspace(authCfg);
-      setWorkspace(snap);
-      if (snap.interactions.length > 0) {
-        setSelectedInteractionId((prev) =>
-          prev && snap.interactions.some((i) => i.interactionId === prev)
-            ? prev
-            : snap.interactions[0].interactionId
-        );
-      } else {
-        setSelectedInteractionId(null);
+
+    const promise = (async () => {
+      const authCfg = await getAuthConfig();
+      if (!authCfg) {
+        setWorkspace(null);
+        return;
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load workspace.');
+      setLoading(true);
+      setError(null);
+      try {
+        const snap = await fetchCiWorkspace(authCfg);
+        setWorkspace(snap);
+        if (snap.interactions.length > 0) {
+          setSelectedInteractionId((prev) =>
+            prev && snap.interactions.some((i) => i.interactionId === prev)
+              ? prev
+              : snap.interactions[0].interactionId
+          );
+        } else {
+          setSelectedInteractionId(null);
+        }
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to load workspace data right now. Please try refreshing.'
+        );
+      } finally {
+        setLoading(false);
+      }
+    })();
+
+    refreshInFlightRef.current = promise;
+    try {
+      await promise;
     } finally {
-      setLoading(false);
+      if (refreshInFlightRef.current === promise) {
+        refreshInFlightRef.current = null;
+      }
     }
   }, [getAuthConfig]);
 
@@ -195,6 +258,24 @@ export function CiProvider({ children }: { children: React.ReactNode }) {
       void refreshWorkspace();
     }
   }, [authReady, firebaseUser, sandboxPreviewActive, activeRole, activeTenantId, refreshWorkspace]);
+
+  const openConversation = useCallback((interactionId: string) => {
+    setSelectedInteractionId(interactionId);
+    setActiveModule('intelligence');
+  }, []);
+
+  const navigateToInbox = useCallback((filter?: InboxPresetFilter) => {
+    setInboxPresetFilter(filter ?? null);
+    setActiveModule('inbox');
+  }, []);
+
+  const navigateToActions = useCallback((filter?: ActionsPresetFilter) => {
+    setActionsPresetFilter(filter ?? null);
+    setActiveModule('actions');
+  }, []);
+
+  const clearInboxPresetFilter = useCallback(() => setInboxPresetFilter(null), []);
+  const clearActionsPresetFilter = useCallback(() => setActionsPresetFilter(null), []);
 
   const signInWithGoogle = useCallback(async () => {
     setError(null);
@@ -205,7 +286,7 @@ export function CiProvider({ children }: { children: React.ReactNode }) {
       setError(
         err instanceof Error
           ? err.message
-          : 'Google sign-in could not complete. You can also use Sandbox Preview.'
+          : 'Google sign-in could not complete. You can also explore using Sandbox Preview.'
       );
     }
   }, []);
@@ -219,6 +300,8 @@ export function CiProvider({ children }: { children: React.ReactNode }) {
     setSandboxPreviewActive(false);
     setWorkspace(null);
     setSelectedInteractionId(null);
+    setInboxPresetFilter(null);
+    setActionsPresetFilter(null);
     if (firebaseUser) {
       await firebaseSignOut(firebaseAuth);
     }
@@ -237,7 +320,7 @@ export function CiProvider({ children }: { children: React.ReactNode }) {
         if (err instanceof CiApiError) {
           setError(err.message);
         } else {
-          setError(err instanceof Error ? err.message : 'Operation failed.');
+          setError(err instanceof Error ? err.message : 'Something went wrong. Please try again.');
         }
         return null;
       } finally {
@@ -256,8 +339,9 @@ export function CiProvider({ children }: { children: React.ReactNode }) {
         await refreshWorkspace();
         setSelectedInteractionId(res.interaction.interactionId);
         setActiveModule('intelligence');
+        const priority = getPriorityMeta(res.analysis.urgency).label;
         setNotice(
-          `Ingested & analysed ${scenario.replace(/_/g, ' ')} interaction (${res.interaction.externalInteractionId}) — ${res.analysis.routingDecision.departmentName} (${res.analysis.urgency.toUpperCase()}).`
+          `Sample ${SCENARIO_LABELS[scenario]} conversation analysed (${res.interaction.externalInteractionId}) — suggested for ${res.analysis.routingDecision.departmentName} (${priority} priority).`
         );
       }
     },
@@ -271,7 +355,7 @@ export function CiProvider({ children }: { children: React.ReactNode }) {
       setSelectedInteractionId(res.interaction.interactionId);
       setActiveModule('intelligence');
       setNotice(
-        `Financial-services QA fixture analysed (${res.interaction.externalInteractionId}): routed to ${res.analysis.routingDecision.departmentName}.`
+        `Multilingual sample conversation analysed (${res.interaction.externalInteractionId}) — suggested for ${res.analysis.routingDecision.departmentName}.`
       );
     }
   }, [runBusy, refreshWorkspace]);
@@ -315,8 +399,10 @@ export function CiProvider({ children }: { children: React.ReactNode }) {
         setActiveModule(res.analysis ? 'intelligence' : 'inbox');
         setNotice(
           res.duplicate
-            ? `Idempotent deduplication blocked duplicate ingestion of ${res.interaction.externalInteractionId}.`
-            : `Completed interaction ${res.interaction.externalInteractionId} ingested (${res.interaction.totalPiiRedactions} PII token(s) redacted).`
+            ? `This conversation (${res.interaction.externalInteractionId}) was already recorded — duplicate entry skipped safely.`
+            : res.analysis
+              ? `Conversation ${res.interaction.externalInteractionId} added and analysed (${res.interaction.totalPiiRedactions} sensitive detail${res.interaction.totalPiiRedactions === 1 ? '' : 's'} masked).`
+              : `Conversation ${res.interaction.externalInteractionId} added and ready for analysis.`
         );
       }
     },
@@ -333,7 +419,7 @@ export function CiProvider({ children }: { children: React.ReactNode }) {
         setSelectedInteractionId(interactionId);
         setActiveModule('intelligence');
         setNotice(
-          `Analysis complete (${res.analysis.modelUsed}): routed to ${res.analysis.routingDecision.departmentName}.`
+          `Conversation analysed — recommended team: ${res.analysis.routingDecision.departmentName}.`
         );
       }
     },
@@ -347,7 +433,13 @@ export function CiProvider({ children }: { children: React.ReactNode }) {
       );
       if (res) {
         await refreshWorkspace();
-        setNotice(`Interaction review status updated to ${reviewStatus.replace(/_/g, ' ')}.`);
+        const label =
+          reviewStatus === 'reviewed'
+            ? 'Completed'
+            : reviewStatus === 'escalated'
+              ? 'Escalated for review'
+              : 'Waiting for review';
+        setNotice(`Conversation status updated to "${label}".`);
       }
     },
     [runBusy, refreshWorkspace]
@@ -383,7 +475,8 @@ export function CiProvider({ children }: { children: React.ReactNode }) {
       const res = await runBusy('add_policy', (authCfg) => createPolicyDocument(authCfg, payload));
       if (res) {
         await refreshWorkspace();
-        setNotice(`Policy ${res.policy.docId} saved (${res.policy.approvalStatus}).`);
+        const statusLabel = getRuleStatusMeta(res.policy.approvalStatus).label;
+        setNotice(`Business rule "${res.policy.title}" saved as ${statusLabel}.`);
       }
     },
     [runBusy, refreshWorkspace]
@@ -396,7 +489,8 @@ export function CiProvider({ children }: { children: React.ReactNode }) {
       );
       if (res) {
         await refreshWorkspace();
-        setNotice(`Policy ${docId} updated to ${status}.`);
+        const statusLabel = getRuleStatusMeta(status).label;
+        setNotice(`Business rule updated to ${statusLabel}.`);
       }
     },
     [runBusy, refreshWorkspace]
@@ -417,7 +511,7 @@ export function CiProvider({ children }: { children: React.ReactNode }) {
       if (res) {
         await refreshWorkspace();
         setNotice(
-          `Organization configuration updated (${res.tenantConfig.industryDomain} · Reporting: ${res.tenantConfig.reportingLanguage.toUpperCase()}).`
+          `Organisation settings saved (${res.tenantConfig.industryDomain} · Summaries in ${getLanguageDisplayName(res.tenantConfig.reportingLanguage)}).`
         );
       }
     },
@@ -432,7 +526,7 @@ export function CiProvider({ children }: { children: React.ReactNode }) {
       if (res) {
         await refreshWorkspace();
         setNotice(
-          `Automated benchmark "${res.run.benchmarkTitle}" finished (${res.run.overallScore}% — Pending Human Review).`
+          `Quality check "${res.run.benchmarkTitle}" finished with ${res.run.overallScore}% accuracy — awaiting human sign-off.`
         );
       }
     },
@@ -446,7 +540,11 @@ export function CiProvider({ children }: { children: React.ReactNode }) {
       );
       if (res) {
         await refreshWorkspace();
-        setNotice(`Human QA review recorded for ${runId}: ${status.replace(/_/g, ' ')}.`);
+        setNotice(
+          status === 'human_verified'
+            ? 'Quality check verified by team reviewer.'
+            : 'Quality check flagged for follow-up.'
+        );
       }
     },
     [runBusy, refreshWorkspace]
@@ -457,7 +555,9 @@ export function CiProvider({ children }: { children: React.ReactNode }) {
     if (res) {
       setWorkspace(res);
       setSelectedInteractionId(null);
-      setNotice('Sandbox workspace reset.');
+      setInboxPresetFilter(null);
+      setActionsPresetFilter(null);
+      setNotice('Sandbox workspace cleared and restored to defaults.');
     }
   }, [runBusy]);
 
@@ -475,6 +575,8 @@ export function CiProvider({ children }: { children: React.ReactNode }) {
       activeTenantId,
       activeModule,
       selectedInteractionId,
+      inboxPresetFilter,
+      actionsPresetFilter,
       workspace,
       loading,
       busyAction,
@@ -482,6 +584,11 @@ export function CiProvider({ children }: { children: React.ReactNode }) {
       notice,
       setActiveModule,
       setSelectedInteractionId,
+      openConversation,
+      navigateToInbox,
+      navigateToActions,
+      clearInboxPresetFilter,
+      clearActionsPresetFilter,
       setActiveRole,
       setActiveTenantId,
       signInWithGoogle,
@@ -510,11 +617,18 @@ export function CiProvider({ children }: { children: React.ReactNode }) {
       activeTenantId,
       activeModule,
       selectedInteractionId,
+      inboxPresetFilter,
+      actionsPresetFilter,
       workspace,
       loading,
       busyAction,
       error,
       notice,
+      openConversation,
+      navigateToInbox,
+      navigateToActions,
+      clearInboxPresetFilter,
+      clearActionsPresetFilter,
       signInWithGoogle,
       enterSandboxPreview,
       signOut,

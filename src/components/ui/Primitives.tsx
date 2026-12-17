@@ -422,3 +422,224 @@ export function formatLabel(slug: string): string {
     .map((part) => (part ? part[0].toUpperCase() + part.slice(1) : ''))
     .join(' ');
 }
+
+export function HelpTooltip({
+  label,
+  explanation,
+}: {
+  label: string;
+  explanation: string;
+}) {
+  const [open, setOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
+
+  return (
+    <span className="relative inline-flex items-center">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        onBlur={() => setTimeout(() => setOpen(false), 160)}
+        aria-label={`About ${label}`}
+        aria-expanded={open}
+        className="inline-flex items-center justify-center w-4 h-4 rounded-full text-slate-400 hover:text-blue-700 hover:bg-slate-100 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
+      >
+        <Info className="w-3.5 h-3.5" aria-hidden="true" />
+      </button>
+      {open && (
+        <span
+          role="tooltip"
+          className="absolute z-40 left-1/2 -translate-x-1/2 bottom-full mb-2 w-64 rounded-md border border-slate-200 bg-slate-900 text-slate-100 px-3 py-2 text-[11px] font-normal leading-relaxed shadow-lg pointer-events-none text-left"
+        >
+          <span className="block font-semibold text-white mb-0.5">{label}</span>
+          {explanation}
+        </span>
+      )}
+    </span>
+  );
+}
+
+export function CollapsibleSection({
+  title,
+  summary,
+  defaultOpen = false,
+  children,
+}: {
+  title: string;
+  summary?: string;
+  defaultOpen?: boolean;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = React.useState(defaultOpen);
+
+  return (
+    <div className="border-t border-slate-200/80 first:border-t-0">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="w-full px-5 py-3.5 flex items-center justify-between gap-4 text-left hover:bg-slate-50/80 transition-colors cursor-pointer"
+      >
+        <div className="min-w-0">
+          <p className="text-xs font-semibold text-slate-900">{title}</p>
+          {summary && <p className="text-[11px] text-slate-500 mt-0.5 truncate">{summary}</p>}
+        </div>
+        <span className="text-xs font-medium text-blue-700 shrink-0 whitespace-nowrap">
+          {open ? 'Hide' : 'Show'}
+        </span>
+      </button>
+      {open && <div className="px-5 pb-5 pt-1">{children}</div>}
+    </div>
+  );
+}
+
+export function ConfirmDialog({
+  open,
+  onClose,
+  onConfirm,
+  title,
+  description,
+  confirmLabel = 'Confirm',
+  confirmVariant = 'primary',
+  loading = false,
+  requireReason = false,
+  reasonLabel = 'Reason (optional)',
+  reasonPlaceholder = 'Add a short note for the activity record...',
+}: {
+  open: boolean;
+  onClose: () => void;
+  onConfirm: (reason?: string) => void;
+  title: string;
+  description: string;
+  confirmLabel?: string;
+  confirmVariant?: ButtonVariant;
+  loading?: boolean;
+  requireReason?: boolean;
+  reasonLabel?: string;
+  reasonPlaceholder?: string;
+}) {
+  const [reason, setReason] = React.useState('');
+
+  React.useEffect(() => {
+    if (!open) setReason('');
+  }, [open]);
+
+  return (
+    <Modal open={open} onClose={onClose} title={title} maxWidth="max-w-md">
+      <div className="space-y-4">
+        <p className="text-xs text-slate-600 leading-relaxed">{description}</p>
+        {requireReason && (
+          <div>
+            <InputLabel htmlFor="confirm-reason-input">{reasonLabel}</InputLabel>
+            <textarea
+              id="confirm-reason-input"
+              rows={3}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder={reasonPlaceholder}
+              className={INPUT_CLASS}
+            />
+          </div>
+        )}
+        <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+          <Button variant="secondary" size="sm" onClick={onClose} disabled={loading}>
+            Cancel
+          </Button>
+          <Button
+            variant={confirmVariant}
+            size="sm"
+            loading={loading}
+            onClick={() => onConfirm(reason.trim() || undefined)}
+          >
+            {confirmLabel}
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+export function PageSkeleton() {
+  return (
+    <div className="space-y-5 animate-pulse" aria-busy="true" aria-label="Loading view">
+      <div className="h-24 bg-white border border-slate-200/80 rounded-lg p-5 space-y-2.5">
+        <div className="h-4 w-56 bg-slate-200 rounded" />
+        <div className="h-3 w-96 max-w-full bg-slate-100 rounded" />
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {[0, 1, 2, 3].map((idx) => (
+          <div
+            key={idx}
+            className="h-28 bg-white border border-slate-200/80 rounded-lg p-5 space-y-3"
+          >
+            <div className="h-3 w-28 bg-slate-100 rounded" />
+            <div className="h-7 w-16 bg-slate-200 rounded" />
+            <div className="h-3 w-36 bg-slate-100 rounded" />
+          </div>
+        ))}
+      </div>
+      <div className="h-64 bg-white border border-slate-200/80 rounded-lg p-5 space-y-3">
+        <div className="h-4 w-44 bg-slate-200 rounded" />
+        <div className="h-10 w-full bg-slate-100 rounded" />
+        <div className="h-10 w-full bg-slate-100 rounded" />
+        <div className="h-10 w-full bg-slate-100 rounded" />
+      </div>
+    </div>
+  );
+}
+
+export function PaginationBar({
+  page,
+  totalPages,
+  totalItems,
+  pageSize,
+  onPageChange,
+}: {
+  page: number;
+  totalPages: number;
+  totalItems: number;
+  pageSize: number;
+  onPageChange: (nextPage: number) => void;
+}) {
+  if (totalItems <= pageSize) return null;
+  const start = (page - 1) * pageSize + 1;
+  const end = Math.min(totalItems, page * pageSize);
+
+  return (
+    <div className="px-5 py-3 border-t border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-600">
+      <p className="tabular-nums">
+        Showing <span className="font-medium text-slate-900">{start}</span>–
+        <span className="font-medium text-slate-900">{end}</span> of{' '}
+        <span className="font-medium text-slate-900">{totalItems}</span>
+      </p>
+      <div className="flex items-center gap-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={page <= 1}
+          onClick={() => onPageChange(page - 1)}
+        >
+          Previous
+        </Button>
+        <span className="font-mono text-[11px] tabular-nums px-1">
+          Page {page} / {totalPages}
+        </span>
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={page >= totalPages}
+          onClick={() => onPageChange(page + 1)}
+        >
+          Next
+        </Button>
+      </div>
+    </div>
+  );
+}

@@ -1,213 +1,328 @@
-import React from 'react';
-import { CheckCircle2, Play, ShieldCheck, XCircle } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Play } from 'lucide-react';
 import { useCi } from '../../context/CiContext';
+import { EvaluationRun } from '../../types/ci';
 import {
-  Banner,
   Button,
+  CollapsibleSection,
+  ConfirmDialog,
   EmptyState,
-  formatLabel,
-  formatShortDate,
+  HelpTooltip,
+  MetricTile,
   Panel,
   SectionHeader,
   StatusText,
+  formatShortDate,
 } from '../../components/ui/Primitives';
+import { CONTEXTUAL_HELP } from '../../lib/businessLabels';
 
 export function CiEvaluationPage() {
-  const { workspace, busyAction, runEvalBenchmark, recordHumanEvalReview } = useCi();
-  const benchmarks = workspace?.evalBenchmarks || [];
-  const runs = workspace?.evalRuns || [];
+  const {
+    workspace,
+    busyAction,
+    runEvalBenchmark,
+    recordHumanEvalReview,
+    openConversation,
+  } = useCi();
 
-  const coreBenchmarks = benchmarks.filter((b) => !b.isIndustryFixture);
-  const fixtureBenchmarks = benchmarks.filter((b) => b.isIndustryFixture);
+  const [pendingReview, setPendingReview] = useState<{
+    run: EvaluationRun;
+    status: 'human_verified' | 'human_rejected';
+  } | null>(null);
+
+  const metrics = useMemo(() => {
+    const runs = workspace?.evalRuns ?? [];
+    if (runs.length === 0) {
+      return {
+        avgScore: null as number | null,
+        passedRuns: 0,
+        pendingHuman: 0,
+        verifiedRuns: 0,
+        failedChecks: 0,
+        totalChecks: 0,
+      };
+    }
+
+    const totalScore = runs.reduce((acc, r) => acc + r.overallScore, 0);
+    const passedRuns = runs.filter((r) => r.passed).length;
+    const pendingHuman = runs.filter((r) => r.humanReviewStatus === 'pending_human_review').length;
+    const verifiedRuns = runs.filter((r) => r.humanReviewStatus === 'human_verified').length;
+    const totalChecks = runs.reduce((acc, r) => acc + r.checks.length, 0);
+    const failedChecks = runs.reduce(
+      (acc, r) => acc + r.checks.filter((c) => !c.passed).length,
+      0
+    );
+
+    return {
+      avgScore: Math.round(totalScore / runs.length),
+      passedRuns,
+      pendingHuman,
+      verifiedRuns,
+      failedChecks,
+      totalChecks,
+    };
+  }, [workspace]);
+
+  if (!workspace) return null;
+
+  const canSignOff = ['tenant_admin', 'ops_manager', 'approver', 'reviewer', 'analyst'].includes(
+    workspace.principal.role
+  );
+
+  const handleConfirmReview = async (notes?: string) => {
+    if (!pendingReview) return;
+    await recordHumanEvalReview(pendingReview.run.runId, pendingReview.status, notes);
+    setPendingReview(null);
+  };
 
   return (
-    <div className="space-y-6">
-      <Banner
-        tone="info"
-        title="Automated QA vs Human Review Separation"
-        message="Automated benchmarks exercise the live post-interaction ingestion, multilingual analysis, verified-ID correlation, policy engine, and governance pipeline across multiple industries. Every automated run starts as Pending Human Review until a qualified reviewer records human verification."
-      />
+    <div className="space-y-5">
+      {/* Page Header */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl font-bold text-slate-900 tracking-tight">
+              Quality &amp; Accuracy
+            </h1>
+            <HelpTooltip
+              label="Quality & accuracy"
+              explanation={CONTEXTUAL_HELP.analysisQuality}
+            />
+          </div>
+          <p className="text-sm text-slate-600 mt-1">
+            Confirm that summaries, team routing, business rules and supporting evidence stay
+            accurate across industries and languages.
+          </p>
+        </div>
+      </div>
 
-      {/* Multi-Industry Primary Benchmarks */}
+      {/* Business-Readable Quality KPIs */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <MetricTile
+          label="Analysis quality"
+          value={metrics.avgScore !== null ? `${metrics.avgScore}%` : '—'}
+          subtext={
+            workspace.evalRuns.length > 0
+              ? `Average across ${workspace.evalRuns.length} check run${workspace.evalRuns.length === 1 ? '' : 's'}`
+              : 'Run a quality check below'
+          }
+          tone={
+            metrics.avgScore === null
+              ? 'neutral'
+              : metrics.avgScore >= 85
+                ? 'ok'
+                : 'warn'
+          }
+        />
+        <MetricTile
+          label="Checks passed"
+          value={
+            metrics.totalChecks > 0
+              ? `${metrics.totalChecks - metrics.failedChecks}/${metrics.totalChecks}`
+              : '—'
+          }
+          subtext="Classification, rule & evidence checks"
+          tone={metrics.failedChecks === 0 && metrics.totalChecks > 0 ? 'ok' : 'neutral'}
+        />
+        <MetricTile
+          label="Waiting for human review"
+          value={metrics.pendingHuman}
+          subtext="Automated runs awaiting team sign-off"
+          tone={metrics.pendingHuman > 0 ? 'warn' : 'ok'}
+        />
+        <MetricTile
+          label="Verified by team"
+          value={metrics.verifiedRuns}
+          subtext="Confirmed accurate by a human reviewer"
+          tone="ok"
+        />
+        <MetricTile
+          label="Failed checks"
+          value={metrics.failedChecks}
+          subtext="Assertions needing investigation"
+          tone={metrics.failedChecks > 0 ? 'error' : 'ok'}
+        />
+      </div>
+
+      {/* Available Quality Checks */}
       <Panel>
         <SectionHeader
-          title="Multi-Industry & Safety QA Benchmarks"
-          description="Tests Enterprise SaaS, Healthcare, Logistics, Unknown-Category fallback, Ambiguous Identity blocking, and Prompt-Injection + Restricted Tier-4 enforcement."
+          title="Run an Accuracy Check"
+          description="Test how accurately MyMark handles real-world conversations across industries and languages."
         />
-        <div className="divide-y divide-slate-100">
-          {coreBenchmarks.map((bm) => (
+        <div className="divide-y divide-slate-200/80">
+          {workspace.evalBenchmarks.map((bench) => (
             <div
-              key={bm.benchmarkId}
-              className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 text-xs"
+              key={bench.benchmarkId}
+              className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
             >
-              <div className="space-y-1 max-w-3xl">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-semibold text-slate-900">{bm.title}</span>
-                  <span className="text-[11px] text-slate-500">· {bm.industryTag}</span>
-                  <span className="font-mono text-[11px] text-blue-700">{bm.languageTag}</span>
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <p className="text-sm font-semibold text-slate-900">{bench.title}</p>
+                  <span className="text-xs text-slate-400">·</span>
+                  <span className="text-xs text-slate-600">{bench.industryTag}</span>
+                  <span className="text-xs text-slate-400">·</span>
+                  <span className="text-xs text-slate-600">{bench.languageTag}</span>
                 </div>
-                <p className="text-slate-600 leading-relaxed">{bm.description}</p>
-                <p className="text-[11px] font-mono text-slate-500">
-                  Expected Dept: {bm.expected.departmentId} · Sales Lead:{' '}
-                  {String(bm.expected.isSalesLead)} · Language:{' '}
-                  {bm.expected.expectedLanguage.toUpperCase()}
-                </p>
+                <p className="text-xs text-slate-600 leading-relaxed">{bench.description}</p>
               </div>
               <Button
-                variant="primary"
+                variant="secondary"
                 size="sm"
-                loading={busyAction === `eval_${bm.benchmarkId}`}
-                onClick={() => void runEvalBenchmark(bm.benchmarkId)}
+                loading={busyAction === `eval_${bench.benchmarkId}`}
+                onClick={() => void runEvalBenchmark(bench.benchmarkId)}
               >
                 <Play className="w-3.5 h-3.5" />
-                Run Benchmark
+                Run check
               </Button>
             </div>
           ))}
         </div>
       </Panel>
 
-      {/* Industry-Specific Regression Fixtures */}
-      {fixtureBenchmarks.length > 0 && (
-        <Panel>
-          <SectionHeader
-            title="Industry-Specific QA Fixtures (Optional Domain Packs)"
-            description="Retained industry QA fixtures (such as Banking & Financial Services) for multilingual and policy-expiry regression testing."
-          />
-          <div className="divide-y divide-slate-100">
-            {fixtureBenchmarks.map((bm) => (
-              <div
-                key={bm.benchmarkId}
-                className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 text-xs"
-              >
-                <div className="space-y-1 max-w-3xl">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold text-slate-900">{bm.title}</span>
-                    <span className="font-mono text-[11px] text-blue-700">{bm.languageTag}</span>
-                  </div>
-                  <p className="text-slate-600 leading-relaxed">{bm.description}</p>
-                </div>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  loading={busyAction === `eval_${bm.benchmarkId}`}
-                  onClick={() => void runEvalBenchmark(bm.benchmarkId)}
-                >
-                  <Play className="w-3.5 h-3.5" />
-                  Run Fixture
-                </Button>
-              </div>
-            ))}
-          </div>
-        </Panel>
-      )}
-
-      {/* Executed Benchmark Reports with Human Sign-Off */}
+      {/* Quality Check Results (Zero nested cards) */}
       <Panel>
         <SectionHeader
-          title="Executed Benchmark Reports"
-          description="Automated test results are clearly separated from human QA verification."
+          title="Recent Quality Check Results"
+          description="Automated test scores always require human confirmation before being marked verified."
         />
-        {runs.length === 0 ? (
+        {workspace.evalRuns.length === 0 ? (
           <EmptyState
-            title="No benchmark runs executed yet"
-            description="Run any multi-industry benchmark above to inspect automated pass/fail assertions and record human QA sign-off."
+            title="No quality checks run yet"
+            description="Run any industry or multilingual check above to review accuracy scores and verify evidence quality."
           />
         ) : (
-          <div className="divide-y divide-slate-100">
-            {runs.map((run) => (
-              <div key={run.runId} className="p-5 space-y-3 text-xs">
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                  <div>
-                    <p className="text-sm font-semibold text-slate-900">{run.benchmarkTitle}</p>
-                    <p className="text-[11px] text-slate-500 font-mono">
-                      {run.runId} · {run.industryTag} · {formatShortDate(run.executedAt)} ·
-                      Automated Score: {run.overallScore}%
-                    </p>
-                  </div>
+          <div className="divide-y divide-slate-200/80">
+            {workspace.evalRuns.map((run) => {
+              const reviewMeta =
+                run.humanReviewStatus === 'human_verified'
+                  ? { label: 'Verified by team', tone: 'ok' as const }
+                  : run.humanReviewStatus === 'human_rejected'
+                    ? { label: 'Flagged for follow-up', tone: 'error' as const }
+                    : { label: 'Waiting for human sign-off', tone: 'warn' as const };
+              const passedChecks = run.checks.filter((c) => c.passed).length;
 
-                  <div className="flex flex-wrap items-center gap-3">
-                    <StatusText
-                      tone={run.passed ? 'ok' : 'error'}
-                      label={run.passed ? 'Automated Checks Passed' : 'Automated Check Failed'}
-                    />
-                    <span className="text-slate-300">|</span>
-                    <StatusText
-                      tone={
-                        run.humanReviewStatus === 'human_verified'
-                          ? 'ok'
-                          : run.humanReviewStatus === 'human_rejected'
-                            ? 'error'
-                            : 'warn'
-                      }
-                      label={formatLabel(run.humanReviewStatus)}
-                    />
-                    {run.humanReviewStatus === 'pending_human_review' && (
-                      <>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          loading={busyAction === `eval_hr_${run.runId}`}
-                          onClick={() =>
-                            void recordHumanEvalReview(
-                              run.runId,
-                              'human_verified',
-                              'Verified automated evidence and routing output.'
-                            )
-                          }
-                        >
-                          <ShieldCheck className="w-3.5 h-3.5" />
-                          Verify QA Run
-                        </Button>
-                        <Button
-                          variant="danger"
-                          size="sm"
-                          loading={busyAction === `eval_hr_${run.runId}`}
-                          onClick={() =>
-                            void recordHumanEvalReview(
-                              run.runId,
-                              'human_rejected',
-                              'Flagged for human QA follow-up.'
-                            )
-                          }
-                        >
-                          Reject
-                        </Button>
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                {run.humanReviewedBy && (
-                  <p className="text-[11px] text-slate-500">
-                    Human reviewer: {run.humanReviewedBy} ({formatShortDate(run.humanReviewedAt || run.executedAt)})
-                    {run.humanReviewNotes ? ` — ${run.humanReviewNotes}` : ''}
-                  </p>
-                )}
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                  {run.checks.map((chk, idx) => (
-                    <div
-                      key={idx}
-                      className="rounded-md border border-slate-200/80 p-3 flex items-start gap-2"
-                    >
-                      {chk.passed ? (
-                        <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-                      ) : (
-                        <XCircle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
-                      )}
-                      <div>
-                        <p className="font-semibold text-slate-900">{chk.label}</p>
-                        <p className="text-[11px] text-slate-600 mt-0.5">{chk.detail}</p>
+              return (
+                <div key={run.runId} className="p-5 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2.5 flex-wrap">
+                        <h3 className="text-sm font-semibold text-slate-900">
+                          {run.benchmarkTitle}
+                        </h3>
+                        <span className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
+                          {run.overallScore}%
+                        </span>
+                        <StatusText
+                          tone={run.passed ? 'ok' : 'error'}
+                          label={run.passed ? 'Passed' : 'Needs attention'}
+                        />
+                        <StatusText tone={reviewMeta.tone} label={reviewMeta.label} />
                       </div>
+                      <p className="text-xs text-slate-500">
+                        {run.industryTag} · {passedChecks} of {run.checks.length} checks passed ·{' '}
+                        <span className="font-mono text-[11px] tabular-nums">
+                          {formatShortDate(run.executedAt)}
+                        </span>
+                      </p>
+                      {run.humanReviewNotes && (
+                        <p className="text-xs text-slate-600">
+                          Reviewer note: {run.humanReviewNotes}
+                        </p>
+                      )}
                     </div>
-                  ))}
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => openConversation(run.interactionId)}
+                      >
+                        Inspect conversation
+                      </Button>
+                      {canSignOff && run.humanReviewStatus === 'pending_human_review' && (
+                        <>
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            loading={busyAction === `eval_hr_${run.runId}`}
+                            onClick={() =>
+                              setPendingReview({ run, status: 'human_verified' })
+                            }
+                          >
+                            Verify
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={busyAction === `eval_hr_${run.runId}`}
+                            onClick={() =>
+                              setPendingReview({ run, status: 'human_rejected' })
+                            }
+                          >
+                            Flag issue
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Individual Checks in Collapsible Section (no nested boxes) */}
+                  <div className="-mx-5 -mb-5">
+                    <CollapsibleSection
+                      title="Detailed check breakdown"
+                      summary={`${passedChecks}/${run.checks.length} assertions passed`}
+                    >
+                      <div className="divide-y divide-slate-100">
+                        {run.checks.map((chk, idx) => (
+                          <div
+                            key={idx}
+                            className="py-2.5 flex flex-col sm:flex-row sm:items-start justify-between gap-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-medium text-slate-900">{chk.label}</p>
+                              <p className="text-slate-600 mt-0.5 leading-relaxed">{chk.detail}</p>
+                            </div>
+                            <StatusText
+                              tone={chk.passed ? 'ok' : 'error'}
+                              label={chk.passed ? 'Passed' : 'Failed'}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </CollapsibleSection>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </Panel>
+
+      {/* Confirmation Dialog for Human Sign-off */}
+      <ConfirmDialog
+        open={Boolean(pendingReview)}
+        onClose={() => setPendingReview(null)}
+        onConfirm={(notes) => void handleConfirmReview(notes)}
+        title={
+          pendingReview?.status === 'human_verified'
+            ? 'Verify quality check'
+            : 'Flag quality check for follow-up'
+        }
+        description={
+          pendingReview?.status === 'human_verified'
+            ? `Confirm that the summary, routing and evidence in "${pendingReview.run.benchmarkTitle}" meet your quality standards.`
+            : `Flag "${pendingReview?.run.benchmarkTitle ?? ''}" so your operations or QA team can review the discrepancy.`
+        }
+        confirmLabel={
+          pendingReview?.status === 'human_verified' ? 'Confirm verification' : 'Flag for follow-up'
+        }
+        confirmVariant={pendingReview?.status === 'human_rejected' ? 'danger' : 'primary'}
+        loading={Boolean(pendingReview && busyAction === `eval_hr_${pendingReview.run.runId}`)}
+        requireReason
+        reasonLabel="Review notes (optional)"
+        reasonPlaceholder="Add any context for the quality log..."
+      />
     </div>
   );
 }

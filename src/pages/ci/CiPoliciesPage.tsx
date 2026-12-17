@@ -1,277 +1,467 @@
-import React, { useState } from 'react';
-import { Plus } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Plus, Search } from 'lucide-react';
 import { useCi } from '../../context/CiContext';
 import { PolicyApprovalStatus } from '../../types/ci';
 import {
+  Banner,
   Button,
-  formatLabel,
+  CollapsibleSection,
+  EmptyState,
+  HelpTooltip,
   INPUT_CLASS,
   InputLabel,
   Panel,
   SectionHeader,
   StatusText,
+  formatDateOnly,
+  formatLabel,
 } from '../../components/ui/Primitives';
+import { CONTEXTUAL_HELP, getRuleStatusMeta } from '../../lib/businessLabels';
 
 export function CiPoliciesPage() {
-  const { workspace, busyAction, addPolicy, updatePolicyStatus } = useCi();
-  const policies = workspace?.policies || [];
-  const configuredCategories = workspace?.tenantConfig.taxonomyCategories || [
-    'technical_escalation',
-    'billing_dispute',
-    'general_review',
-  ];
+  const { workspace, busyAction, addPolicy, updatePolicyStatus, openConversation } = useCi();
 
-  const [showAdd, setShowAdd] = useState(false);
-  const [docId, setDocId] = useState('POL-ORG-01');
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<PolicyApprovalStatus | 'all'>('all');
+  const [showAddForm, setShowAddForm] = useState(false);
+
+  // Add business rule form state
   const [title, setTitle] = useState('');
-  const [category, setCategory] = useState(configuredCategories[0] || 'general_review');
-  const [department, setDepartment] = useState(
-    workspace?.tenantConfig.routingRules[0]?.departmentName || 'Operations Review Queue'
-  );
-  const [version, setVersion] = useState('1.0');
-  const [precedenceLevel, setPrecedenceLevel] = useState('corporate_policy');
-  const [slaHours, setSlaHours] = useState('12');
-  const [clauseHeading, setClauseHeading] = useState('Escalation & Handoff Obligation');
+  const [category, setCategory] = useState('Customer Service');
+  const [department, setDepartment] = useState('Customer Operations');
+  const [clauseHeading, setClauseHeading] = useState('');
   const [clauseBody, setClauseBody] = useState('');
+  const [slaHours, setSlaHours] = useState('24');
+  const [approvalStatus, setApprovalStatus] = useState<PolicyApprovalStatus>('approved');
+  const [formError, setFormError] = useState<string | null>(null);
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const recentRuleChecks = useMemo(() => {
+    if (!workspace) return [];
+    return workspace.interactions
+      .map((item) => {
+        const analysis = workspace.analyses[item.interactionId];
+        if (!analysis) return null;
+        const evalRes = analysis.policyEvaluation;
+        const customerName =
+          item.correlation.crmRecord?.fullName ||
+          item.identityClaims.claimedName ||
+          item.externalInteractionId;
+        return {
+          interactionId: item.interactionId,
+          externalId: item.externalInteractionId,
+          customerName,
+          appliedRules: evalRes.appliedPolicies,
+          conflicts: evalRes.conflicts,
+          policyGap: evalRes.policyGapDetected,
+          policyGapMessage: evalRes.policyGapMessage,
+          requiresReview: evalRes.requiresHumanReview,
+          evidenceCount: analysis.evidenceReferences.length,
+        };
+      })
+      .filter((row): row is NonNullable<typeof row> => Boolean(row));
+  }, [workspace]);
+
+  const filteredRules = useMemo(() => {
+    if (!workspace) return [];
+    const q = search.trim().toLowerCase();
+    return workspace.policies.filter((pol) => {
+      if (statusFilter !== 'all' && pol.approvalStatus !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        pol.title.toLowerCase().includes(q) ||
+        pol.category.toLowerCase().includes(q) ||
+        pol.department.toLowerCase().includes(q) ||
+        pol.sections.some(
+          (s) => s.heading.toLowerCase().includes(q) || s.body.toLowerCase().includes(q)
+        )
+      );
+    });
+  }, [workspace, search, statusFilter]);
+
+  if (!workspace) return null;
+
+  const canManageRules = ['tenant_admin', 'ops_manager', 'approver'].includes(
+    workspace.principal.role
+  );
+
+  const handleCreateRule = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
+
+    if (title.trim().length < 4) {
+      setFormError('Please enter a clear rule title (at least 4 characters).');
+      return;
+    }
+    if (clauseBody.trim().length < 12) {
+      setFormError('Please describe the rule guideline in at least 12 characters.');
+      return;
+    }
+
+    const parsedSla = slaHours.trim() ? Number(slaHours) : undefined;
+    if (parsedSla !== undefined && (Number.isNaN(parsedSla) || parsedSla <= 0)) {
+      setFormError('Response target hours must be a positive number.');
+      return;
+    }
+
+    const docId = `RULE-${Math.floor(1000 + Math.random() * 9000)}`;
     await addPolicy({
       docId,
-      title,
-      category,
-      department,
-      industryTag: workspace?.tenantConfig.industryDomain,
-      version,
-      precedenceLevel,
-      approvalStatus: 'draft',
-      clauseHeading,
-      clauseBody,
-      slaHours: slaHours ? Number(slaHours) : undefined,
+      title: title.trim(),
+      category: category.trim() || 'General',
+      department: department.trim() || 'Operations',
+      clauseHeading: clauseHeading.trim() || title.trim(),
+      clauseBody: clauseBody.trim(),
+      slaHours: parsedSla,
+      approvalStatus,
     });
-    setShowAdd(false);
-    setTitle('');
-    setClauseBody('');
-  };
 
-  const statusTone = (status: PolicyApprovalStatus) =>
-    status === 'approved' ? 'ok' : status === 'draft' ? 'warn' : 'error';
+    setTitle('');
+    setClauseHeading('');
+    setClauseBody('');
+    setShowAddForm(false);
+  };
 
   return (
     <div className="space-y-5">
-      <Panel>
-        <SectionHeader
-          title="Company Policy & Knowledge Library"
-          description="Industry-configurable policy rules. Only Approved policies within valid effective dates are applied; Draft, Expired, and Superseded policies are explicitly skipped and peer conflicts are flagged."
-          action={
-            <Button variant="primary" size="sm" onClick={() => setShowAdd((v) => !v)}>
-              <Plus className="w-3.5 h-3.5" />
-              {showAdd ? 'Close Policy Form' : 'Add Policy Document'}
-            </Button>
-          }
-        />
-
-        {showAdd && (
-          <form
-            onSubmit={(e) => void handleCreate(e)}
-            className="p-5 border-b border-slate-200/80 bg-slate-50/70 space-y-4"
+      {/* Page Header */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl font-bold text-slate-900 tracking-tight">
+              Business Rules &amp; Guidelines
+            </h1>
+            <HelpTooltip label="Business rules" explanation={CONTEXTUAL_HELP.businessRules} />
+          </div>
+          <p className="text-sm text-slate-600 mt-1">
+            See which company guidelines were checked on recent conversations and manage active
+            service standards.
+          </p>
+        </div>
+        {canManageRules && (
+          <Button
+            variant={showAddForm ? 'secondary' : 'primary'}
+            size="sm"
+            onClick={() => {
+              setFormError(null);
+              setShowAddForm((v) => !v);
+            }}
           >
+            <Plus className="w-3.5 h-3.5" />
+            {showAddForm ? 'Close form' : 'Add a business rule'}
+          </Button>
+        )}
+      </div>
+
+      {/* Add Business Rule Form */}
+      {showAddForm && canManageRules && (
+        <Panel>
+          <SectionHeader
+            title="Add a business rule"
+            description="Only active rules are automatically applied when analysing customer conversations."
+          />
+          <form onSubmit={(e) => void handleCreateRule(e)} className="p-5 space-y-4">
+            {formError && <Banner tone="error" title="Please check the form" message={formError} />}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
-                <InputLabel htmlFor="pol-id">Policy ID</InputLabel>
+                <InputLabel htmlFor="rule-title">Rule title</InputLabel>
                 <input
-                  id="pol-id"
+                  id="rule-title"
+                  type="text"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="e.g. Priority billing response standard"
+                  className={INPUT_CLASS}
                   required
-                  value={docId}
-                  onChange={(e) => setDocId(e.target.value)}
+                />
+              </div>
+              <div>
+                <InputLabel htmlFor="rule-category">Topic area</InputLabel>
+                <input
+                  id="rule-category"
+                  type="text"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  placeholder="e.g. Billing, Support, Compliance"
                   className={INPUT_CLASS}
                 />
               </div>
-              <div className="md:col-span-2">
-                <InputLabel htmlFor="pol-title">Policy Title</InputLabel>
+              <div>
+                <InputLabel htmlFor="rule-dept">Responsible team</InputLabel>
                 <input
-                  id="pol-title"
-                  required
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="e.g. Enterprise SLA Escalation & Handoff Standard"
+                  id="rule-dept"
+                  type="text"
+                  value={department}
+                  onChange={(e) => setDepartment(e.target.value)}
+                  placeholder="e.g. Customer Operations"
                   className={INPUT_CLASS}
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
-                <InputLabel htmlFor="pol-cat">Configured Category</InputLabel>
-                <select
-                  id="pol-cat"
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  className={INPUT_CLASS}
-                >
-                  {Array.from(
-                    new Set([...configuredCategories, 'privacy_compliance', 'application_support'])
-                  ).map((cat) => (
-                    <option key={cat} value={cat}>
-                      {formatLabel(cat)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <InputLabel htmlFor="pol-dept">Owning Department</InputLabel>
+                <InputLabel htmlFor="rule-heading" hint="Optional">
+                  Short guideline heading
+                </InputLabel>
                 <input
-                  id="pol-dept"
-                  value={department}
-                  onChange={(e) => setDepartment(e.target.value)}
+                  id="rule-heading"
+                  type="text"
+                  value={clauseHeading}
+                  onChange={(e) => setClauseHeading(e.target.value)}
+                  placeholder="e.g. Same-day escalation for billing errors"
                   className={INPUT_CLASS}
                 />
               </div>
               <div>
-                <InputLabel htmlFor="pol-ver">Version</InputLabel>
+                <InputLabel htmlFor="rule-sla" hint="Optional">
+                  Target response time (hours)
+                </InputLabel>
                 <input
-                  id="pol-ver"
-                  value={version}
-                  onChange={(e) => setVersion(e.target.value)}
-                  className={INPUT_CLASS}
-                />
-              </div>
-              <div>
-                <InputLabel htmlFor="pol-sla">SLA Target (Hours)</InputLabel>
-                <input
-                  id="pol-sla"
+                  id="rule-sla"
                   type="number"
                   min={1}
-                  max={720}
                   value={slaHours}
                   onChange={(e) => setSlaHours(e.target.value)}
                   className={INPUT_CLASS}
                 />
               </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
-                <InputLabel htmlFor="pol-prec">Precedence Level</InputLabel>
+                <InputLabel htmlFor="rule-status">Initial status</InputLabel>
                 <select
-                  id="pol-prec"
-                  value={precedenceLevel}
-                  onChange={(e) => setPrecedenceLevel(e.target.value)}
+                  id="rule-status"
+                  value={approvalStatus}
+                  onChange={(e) => setApprovalStatus(e.target.value as PolicyApprovalStatus)}
                   className={INPUT_CLASS}
                 >
-                  <option value="regulatory">Regulatory</option>
-                  <option value="corporate_policy">Corporate Policy</option>
-                  <option value="business_unit">Business Unit</option>
-                  <option value="product_rule">Product Rule</option>
-                  <option value="department_sop">Department SOP</option>
-                  <option value="local_workflow">Local Workflow</option>
+                  <option value="approved">Active (apply immediately)</option>
+                  <option value="draft">Draft (save for later)</option>
                 </select>
-              </div>
-              <div className="md:col-span-2">
-                <InputLabel htmlFor="pol-heading">Clause Heading</InputLabel>
-                <input
-                  id="pol-heading"
-                  required
-                  value={clauseHeading}
-                  onChange={(e) => setClauseHeading(e.target.value)}
-                  className={INPUT_CLASS}
-                />
               </div>
             </div>
 
             <div>
-              <InputLabel htmlFor="pol-body">Policy Clause Body</InputLabel>
+              <InputLabel htmlFor="rule-body">Rule guidance</InputLabel>
               <textarea
-                id="pol-body"
-                required
+                id="rule-body"
                 rows={3}
                 value={clauseBody}
                 onChange={(e) => setClauseBody(e.target.value)}
-                placeholder="Describe routing obligations, SLA targets, ResolveIQ handoff conditions, or prohibited actions..."
+                placeholder="Explain clearly what teams should or should not do when this situation comes up..."
                 className={INPUT_CLASS}
+                required
               />
             </div>
 
             <div className="flex justify-end gap-2">
-              <Button variant="ghost" size="sm" onClick={() => setShowAdd(false)}>
+              <Button variant="secondary" size="sm" onClick={() => setShowAddForm(false)}>
                 Cancel
               </Button>
-              <Button type="submit" variant="primary" size="sm" loading={busyAction === 'add_policy'}>
-                Save as Draft Policy
+              <Button variant="primary" size="sm" type="submit" loading={busyAction === 'add_policy'}>
+                Save business rule
               </Button>
             </div>
           </form>
-        )}
+        </Panel>
+      )}
 
-        <div className="divide-y divide-slate-100">
-          {policies.map((doc) => (
-            <div key={`${doc.docId}-${doc.version}`} className="p-5 space-y-3 text-xs">
-              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono font-semibold text-slate-900">
-                      {doc.docId} v{doc.version}
-                    </span>
-                    <StatusText
-                      tone={statusTone(doc.approvalStatus)}
-                      label={formatLabel(doc.approvalStatus)}
-                    />
-                    <span className="text-[11px] text-slate-500 font-mono">
-                      Precedence: {formatLabel(doc.precedenceLevel)}
-                    </span>
-                    {doc.industryTag && (
-                      <span className="text-[11px] text-slate-500">· {doc.industryTag}</span>
+      {/* Live Rule Checks on Recent Conversations */}
+      <Panel>
+        <SectionHeader
+          title="Recent Rule Checks Across Conversations"
+          description="Shows which rules were evaluated, whether any conflicts came up, and if someone needs to review."
+        />
+        {recentRuleChecks.length === 0 ? (
+          <div className="px-5 py-6 text-xs text-slate-500">
+            Rule evaluation results will appear here once conversations are analysed.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-semibold text-slate-500">
+                  <th className="py-3 px-4">Conversation</th>
+                  <th className="py-3 px-4">Rules Evaluated</th>
+                  <th className="py-3 px-4">Outcome</th>
+                  <th className="py-3 px-4">Review Needed</th>
+                  <th className="py-3 px-4 text-right">Evidence</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200/80">
+                {recentRuleChecks.map((row) => (
+                  <tr key={row.interactionId} className="hover:bg-slate-50/80">
+                    <td className="py-3.5 px-4 align-top">
+                      <p className="font-semibold text-slate-900">{row.customerName}</p>
+                      <p className="font-mono text-[11px] text-slate-500">{row.externalId}</p>
+                    </td>
+                    <td className="py-3.5 px-4 align-top max-w-sm">
+                      {row.appliedRules.length > 0 ? (
+                        <p className="text-slate-800">
+                          {row.appliedRules.map((r) => r.title).join(', ')}
+                        </p>
+                      ) : (
+                        <span className="text-slate-500">No matching active rule</span>
+                      )}
+                    </td>
+                    <td className="py-3.5 px-4 align-top">
+                      {row.conflicts.length > 0 ? (
+                        <StatusText
+                          tone="error"
+                          label={`${row.conflicts.length} rule conflict`}
+                        />
+                      ) : row.policyGap ? (
+                        <StatusText tone="warn" label="Guideline missing" />
+                      ) : (
+                        <StatusText tone="ok" label="Followed" />
+                      )}
+                    </td>
+                    <td className="py-3.5 px-4 align-top">
+                      <StatusText
+                        tone={row.requiresReview ? 'warn' : 'neutral'}
+                        label={row.requiresReview ? 'Yes — review needed' : 'No'}
+                      />
+                    </td>
+                    <td className="py-3.5 px-4 align-top text-right whitespace-nowrap">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => openConversation(row.interactionId)}
+                      >
+                        Inspect ({row.evidenceCount})
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+
+      {/* Active & Saved Business Rules Library (Zero nested cards) */}
+      <Panel>
+        <SectionHeader
+          title="Company Rules & Service Standards"
+          description="Draft, expired or replaced rules are never applied automatically."
+          action={
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search
+                  className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search rules..."
+                  aria-label="Search business rules"
+                  className="rounded-md border border-slate-300 bg-white pl-8 pr-2.5 py-1.5 text-xs text-slate-800 focus:border-blue-700 focus:outline-none w-44"
+                />
+              </div>
+              <select
+                aria-label="Filter rules by status"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as PolicyApprovalStatus | 'all')}
+                className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-blue-700 focus:outline-none"
+              >
+                <option value="all">All statuses</option>
+                <option value="approved">Active</option>
+                <option value="draft">Draft</option>
+                <option value="expired">Expired</option>
+                <option value="superseded">Replaced</option>
+              </select>
+            </div>
+          }
+        />
+
+        {filteredRules.length === 0 ? (
+          <EmptyState
+            title="No matching business rules"
+            description="Adjust your search or status filter to view saved guidelines."
+          />
+        ) : (
+          <div className="divide-y divide-slate-200/80">
+            {filteredRules.map((pol) => {
+              const statusMeta = getRuleStatusMeta(pol.approvalStatus);
+              return (
+                <div key={pol.docId} className="p-5 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2.5 flex-wrap">
+                        <h3 className="text-sm font-semibold text-slate-900">{pol.title}</h3>
+                        <StatusText tone={statusMeta.tone} label={statusMeta.label} />
+                      </div>
+                      <p className="text-xs text-slate-500">
+                        {pol.department} · {formatLabel(pol.category)} · Priority level:{' '}
+                        {formatLabel(pol.precedenceLevel)} · Effective{' '}
+                        {formatDateOnly(pol.effectiveDate)}
+                      </p>
+                    </div>
+
+                    {canManageRules && (
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        {pol.approvalStatus !== 'approved' && (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            loading={busyAction === `pol_${pol.docId}`}
+                            onClick={() => void updatePolicyStatus(pol.docId, 'approved')}
+                          >
+                            Set active
+                          </Button>
+                        )}
+                        {pol.approvalStatus === 'approved' && (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            loading={busyAction === `pol_${pol.docId}`}
+                            onClick={() => void updatePolicyStatus(pol.docId, 'draft')}
+                          >
+                            Move to draft
+                          </Button>
+                        )}
+                        {pol.approvalStatus !== 'superseded' && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            loading={busyAction === `pol_${pol.docId}`}
+                            onClick={() => void updatePolicyStatus(pol.docId, 'superseded')}
+                          >
+                            Archive
+                          </Button>
+                        )}
+                      </div>
                     )}
                   </div>
-                  <p className="text-sm font-semibold text-slate-900">{doc.title}</p>
-                  <p className="text-[11px] text-slate-500">
-                    Owner: {doc.owner} · Dept: {doc.department} · Category:{' '}
-                    {formatLabel(doc.category)} · Effective: {doc.effectiveDate.slice(0, 10)} to{' '}
-                    {doc.expiryDate.slice(0, 10)}
-                  </p>
-                </div>
 
-                <div className="flex flex-wrap gap-2 shrink-0">
-                  {doc.approvalStatus !== 'approved' && (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      loading={busyAction === `pol_${doc.docId}`}
-                      onClick={() => void updatePolicyStatus(doc.docId, 'approved')}
+                  {/* Rule clauses rendered cleanly with simple indentation & hairlines (no nested cards) */}
+                  <div className="-mx-5 -mb-5">
+                    <CollapsibleSection
+                      title={`View guideline details (${pol.sections.length} section${pol.sections.length === 1 ? '' : 's'})`}
+                      summary={pol.sections[0]?.heading || 'Read full wording'}
                     >
-                      Approve Policy
-                    </Button>
-                  )}
-                  {doc.approvalStatus === 'approved' && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      loading={busyAction === `pol_${doc.docId}`}
-                      onClick={() => void updatePolicyStatus(doc.docId, 'superseded')}
-                    >
-                      Mark Superseded
-                    </Button>
-                  )}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                {doc.sections.map((sec) => (
-                  <div
-                    key={sec.clauseId}
-                    className="rounded-md border border-slate-200/80 bg-slate-50/70 p-3 space-y-1"
-                  >
-                    <p className="font-semibold text-slate-800">
-                      §{sec.clauseId} {sec.heading}
-                      {sec.slaHours ? ` (${sec.slaHours}h SLA)` : ''}
-                    </p>
-                    <p className="text-slate-600 leading-relaxed">{sec.body}</p>
+                      <div className="divide-y divide-slate-100">
+                        {pol.sections.map((sec) => (
+                          <div key={sec.clauseId} className="py-2.5 space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-xs font-semibold text-slate-800">{sec.heading}</p>
+                              {sec.slaHours && (
+                                <span className="font-mono text-[11px] text-blue-700 tabular-nums">
+                                  Target: {sec.slaHours}h
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-slate-600 leading-relaxed">{sec.body}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </CollapsibleSection>
                   </div>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </Panel>
     </div>
   );
