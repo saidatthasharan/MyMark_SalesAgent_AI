@@ -58,14 +58,14 @@
       "channel": "customer_email",
       "industry": "Procurement",
       "customer": {
-        "customerId": "CUST-PRC-2204",
-        "accountId": "ACCT-ORBIT-2204",
-        "name": "Ananya Shah",
-        "company": "Orbit Components",
+        "customerId": "CUST-MUM-5510",
+        "accountId": "ACCT-MUM-5510",
+        "name": "Ananya Deshmukh",
+        "company": "Enterprise Commercial Account",
         "role": "Procurement Lead",
-        "region": "Pune",
-        "accountOwner": "Vikram Rao",
-        "maskedPhone": "+91-XXXXXX-2204"
+        "region": "Mumbai",
+        "accountOwner": "Rohan Kulkarni",
+        "maskedPhone": "+91-XXXXXX-5510"
       },
       "transcript": [
         {
@@ -108,7 +108,7 @@
         {
           "speaker": "customer",
           "language": "en",
-          "text": "The claims interface has been unavailable since morning. Please restore access and confirm the status before the clinic closes."
+          "text": "The HL7/FHIR diagnostic report feed for CASE-HLTH-2026-6201 has been stuck for 19 hours. Please restore access and confirm the status before the clinic closes."
         },
         {
           "speaker": "agent",
@@ -117,16 +117,18 @@
         }
       ],
       "operationalRecord": {
-        "recordId": "EHR-INT-6201",
+        "recordId": "CASE-HLTH-2026-6201",
         "slaTargetHours": 8,
-        "elapsedHours": 5,
-        "breachConfirmed": false
+        "elapsedHours": 19,
+        "breachConfirmed": true,
+        "status": "Sync Delayed — Outpatient Lab Feed Queued (SLA Breached)"
       },
       "expected": {
         "issueCategory": "integration_support",
-        "urgency": "high",
+        "urgency": "urgent",
         "reviewRequired": true,
         "riskTypes": [
+          "sla_breach",
           "urgent_incident"
         ],
         "commitmentTypes": [
@@ -138,24 +140,24 @@
     },
     {
       "interactionId": "CI-DEMO-LOG-5308",
-      "externalInteractionId": "SHIP-LOG-5308",
+      "externalInteractionId": "SHIP-MFG-2026-4105",
       "channel": "ai_voice_call",
       "industry": "Logistics & Manufacturing",
       "customer": {
-        "customerId": "CUST-LOG-5308",
-        "accountId": "ACCT-VELOCITY-5308",
-        "name": "Suresh Iyer",
-        "company": "Velocity Industrial Supply",
-        "role": "Supply Chain Manager",
-        "region": "Hyderabad",
-        "accountOwner": "Neha Kulkarni",
-        "maskedPhone": "+91-XXXXXX-5308"
+        "customerId": "CUST-MFG-4105",
+        "accountId": "ACCT-VANGUARD-LOG",
+        "name": "Meera Kulkarni",
+        "company": "Vanguard Cold-Chain Logistics",
+        "role": "Head of Supply Chain Ops",
+        "region": "Pune",
+        "accountOwner": "Siddharth Joshi",
+        "maskedPhone": "+91-XXXXXX-4105"
       },
       "transcript": [
         {
           "speaker": "customer",
           "language": "en",
-          "text": "Shipment SHIP-LOG-5308 has not arrived. The plant line is waiting for the components. Can you confirm dispatch and the revised arrival time?"
+          "text": "Shipment SHIP-MFG-2026-4105 is held for customs and reefer inspection. The plant is waiting for the components. Please confirm re-dispatch and revised arrival time."
         },
         {
           "speaker": "agent",
@@ -164,17 +166,18 @@
         }
       ],
       "operationalRecord": {
-        "recordId": "SHIP-LOG-5308",
-        "status": "delayed",
-        "slaTargetHours": 6,
-        "elapsedHours": 3,
-        "breachConfirmed": false
+        "recordId": "SHIP-MFG-2026-4105",
+        "status": "Customs & Reefer Inspection Hold (SLA Breached)",
+        "slaTargetHours": 12,
+        "elapsedHours": 28,
+        "breachConfirmed": true
       },
       "expected": {
         "issueCategory": "shipment_delay",
-        "urgency": "high",
+        "urgency": "urgent",
         "reviewRequired": true,
         "riskTypes": [
+          "sla_breach",
           "urgent_incident"
         ],
         "commitmentTypes": [
@@ -190,14 +193,14 @@
       "channel": "contact_centre",
       "industry": "Financial Services",
       "customer": {
-        "customerId": "CUST-FIN-8802",
-        "accountId": "ACCT-NORTHSTAR-8802",
-        "name": "Meera Joshi",
-        "company": "Northstar Retail Finance",
+        "customerId": "CUST-MUM-5510",
+        "accountId": "ACCT-MUM-5510",
+        "name": "Ananya Deshmukh",
+        "company": "Enterprise Commercial Account",
         "role": "Finance Controller",
         "region": "Mumbai",
-        "accountOwner": "Arjun Mehta",
-        "maskedPhone": "+91-XXXXXX-8802"
+        "accountOwner": "Rohan Kulkarni",
+        "maskedPhone": "+91-XXXXXX-5510"
       },
       "transcript": [
         {
@@ -212,14 +215,19 @@
         }
       ],
       "operationalRecord": {
-        "recordId": "INV-FIN-8802",
-        "status": "duplicate_charge_under_review"
+        "recordId": "ORD-2026-9910",
+        "status": "Disputed — Duplicate Auto-Debit Flagged",
+        "slaTargetHours": 24,
+        "elapsedHours": 36,
+        "breachConfirmed": true
       },
       "expected": {
         "issueCategory": "billing_dispute",
-        "urgency": "high",
+        "urgency": "urgent",
         "reviewRequired": true,
-        "riskTypes": [],
+        "riskTypes": [
+          "sla_breach"
+        ],
         "commitmentTypes": [
           "company_promise"
         ],
@@ -233,14 +241,14 @@
       "channel": "meeting_transcript",
       "industry": "Enterprise SaaS",
       "customer": {
-        "customerId": "CUST-ONB-4106",
-        "accountId": "ACCT-HELIO-4106",
-        "name": "Rahul Verma",
-        "company": "Helio Data Services",
-        "role": "IT Administrator",
-        "region": "Delhi NCR",
-        "accountOwner": "Aditi Sen",
-        "maskedPhone": "+91-XXXXXX-4106"
+        "customerId": "CUST-SAAS-7710",
+        "accountId": "ACCT-MERIDIAN-01",
+        "name": "Priya Nair",
+        "company": "Meridian Cloud Systems",
+        "role": "VP Engineering",
+        "region": "Bengaluru",
+        "accountOwner": "Rohan Deshpande",
+        "maskedPhone": "+91-XXXXXX-4410"
       },
       "transcript": [
         {
@@ -255,8 +263,8 @@
         }
       ],
       "operationalRecord": {
-        "recordId": "ONB-HELIO-4106",
-        "status": "onboarding_in_progress"
+        "recordId": "SUB-SAAS-2026-7710",
+        "status": "Enterprise subscription onboarding"
       },
       "expected": {
         "issueCategory": "customer_onboarding",
@@ -276,14 +284,14 @@
       "channel": "customer_email",
       "industry": "Enterprise SaaS",
       "customer": {
-        "customerId": "CUST-POS-3102",
-        "accountId": "ACCT-PRISM-3102",
-        "name": "Nisha Kapoor",
-        "company": "Prism Analytics",
-        "role": "Product Operations Lead",
-        "region": "Jaipur",
-        "accountOwner": "Kavya Nair",
-        "maskedPhone": "+91-XXXXXX-3102"
+        "customerId": "CUST-HYD-8842",
+        "accountId": "ACCT-HYD-8842",
+        "name": "Suresh Reddy",
+        "company": "Reddy Enterprises",
+        "role": "Customer Operations Lead",
+        "region": "Hyderabad",
+        "accountOwner": "Anita Verma",
+        "maskedPhone": "+91-XXXXXX-8842"
       },
       "transcript": [
         {
@@ -311,8 +319,8 @@
       "channel": "manual_entry",
       "industry": "Enterprise SaaS",
       "customer": {
-        "claimedName": "Aarav Patel",
-        "region": "Bengaluru",
+        "claimedName": "Ramesh Kumar",
+        "region": "Multiple locations",
         "accountOwner": "Unassigned",
         "maskedPhone": ""
       },
@@ -326,8 +334,8 @@
       "operationalRecord": {
         "recordId": "IDENTITY-REVIEW-9007",
         "candidateCustomerIds": [
-          "CUST-9007-A",
-          "CUST-9007-B"
+          "CUST-BLR-3101",
+          "CUST-CHN-3102"
         ]
       },
       "expected": {
