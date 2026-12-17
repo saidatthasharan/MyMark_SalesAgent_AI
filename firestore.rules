@@ -508,14 +508,14 @@ service cloud.firestore {
         allow create: if hasTenantRole(tenantId, ['tenant_admin', 'ops_manager', 'analyst'])
           && isValidId(actionId)
           && incoming().tenantId == tenantId
-          && (incoming().actionTier != 'restricted' || incoming().approvalState == 'blocked_restricted');
+          && (incoming().actionTier != 'restricted' || (incoming().approvalState == 'blocked' && incoming().status == 'blocked_restricted'));
         allow update: if hasTenantRole(tenantId, ['tenant_admin', 'ops_manager', 'approver'])
           && incoming().tenantId == existing().tenantId
           && incoming().actionId == existing().actionId
           && incoming().idempotencyKey == existing().idempotencyKey
           && (
             incoming().actionTier != 'restricted' ||
-            (incoming().approvalState == 'blocked_restricted' && incoming().executionStatus != 'completed')
+            (incoming().approvalState == 'blocked' && incoming().status == 'blocked_restricted' && existing().approvalState == 'blocked' && existing().status == 'blocked_restricted')
           );
         allow delete: if false;
       }
