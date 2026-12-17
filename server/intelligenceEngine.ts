@@ -695,7 +695,7 @@ export async function runPostInteractionAnalysis(params: {
     const erpBreach = interaction.correlation.erpRecords.find((record) => record.slaBreached);
     const transcriptEvidence = interaction.segments.find((seg) => /\b(outage|broken|blocked|urgent|breach|down|failed)\b/i.test(seg.redactedText));
     const evidenceIds = [
-      ...(erpBreach ? [`EV-${erpBreach.recordId.toUpperCase()}`] : []),
+      ...(erpBreach ? [`EV-ERP-${erpBreach.recordId.toUpperCase()}`] : []),
       ...(transcriptEvidence ? [`EV-${transcriptEvidence.segmentId.toUpperCase()}`] : []),
       ...evidenceIndex.filter((e) => e.sourceType === 'policy_clause' && /sla/i.test(e.quote)).slice(0, 1).map((e) => e.evidenceId),
     ];
