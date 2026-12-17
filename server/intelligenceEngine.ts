@@ -310,11 +310,17 @@ function extractDimensionsAndCommitments(
 
       const deadlineMatch = text.match(deadlinePattern);
       if (deadlineMatch) {
+        const isCustomerPromise = /\\b(i(?:'ll| will)|we(?:'ll| will)|will send|will provide|will submit|will share)\\b/i.test(text) && /\\b(po|document|certificate|details|file|information|form)\\b/i.test(text);
         commitments.push({
           commitmentId: `cmt_req_${seg.segmentId}`,
-          description: `Customer requested resolution/update (${deadlineMatch[0]})`,
-          promisedBy: 'customer',
-          ownerName: interaction.correlation.crmRecord?.accountOwner,
+          description: isCustomerPromise
+            ? `Customer committed to provide information (${deadlineMatch[0]})`
+            : `Customer requested resolution/update (${deadlineMatch[0]})`,
+          promisedBy: isCustomerPromise ? 'customer' : 'company',
+          commitmentType: isCustomerPromise ? 'customer_promise' : 'customer_requested_deadline',
+          obligatedParty: isCustomerPromise ? 'customer' : 'company',
+          requestedBy: 'customer',
+          ownerName: isCustomerPromise ? undefined : interaction.correlation.crmRecord?.accountOwner,
           requestedDeadline: deadlineMatch[0],
           status: 'open',
           classification: 'customer_stated',
@@ -679,6 +685,55 @@ export async function runPostInteractionAnalysis(params: {
     complianceObservations.push(`Policy conflict (${conflict.resolutionStatus}): ${conflict.detail}`);
   }
 
+  const identifiedRisks: InteractionAnalysis['identifiedRisks'] = [];
+  if (policyEvaluation.slaBreachedConfirmed) {
+    const erpBreach = interaction.correlation.erpRecords.find((record) => record.slaBreached);
+    const transcriptEvidence = interaction.segments.find((seg) => /\\b(outage|broken|blocked|urgent|breach|down|failed)\\b/i.test(seg.redactedText));
+    const evidenceIds = [
+      ...(erpBreach ? [`EV-${erpBreach.recordId.toUpperCase()}`] : []),
+      ...(transcriptEvidence ? [`EV-${transcriptEvidence.segmentId.toUpperCase()}`] : []),
+      ...evidenceIndex.filter((e) => e.sourceType === 'policy_clause' && /sla/i.test(e.quote)).slice(0, 1).map((e) => e.evidenceId),
+    ];
+    identifiedRisks.push({
+      riskId: `risk_sla_${interaction.interactionId}`,
+      riskType: 'sla_breach',
+      severity: 'critical',
+      title: 'Confirmed service-level breach',
+      description: erpBreach
+        ? `${erpBreach.productName} exceeded its ${erpBreach.promisedSlaHours}h SLA; elapsed ${erpBreach.elapsedHours}h.`
+        : `A confirmed SLA breach requires immediate human review${policyEvaluation.slaTargetHours ? ` against the ${policyEvaluation.slaTargetHours}h target` : ''}.`,
+      evidenceIds,
+      targetQueue: tenantConfig.escalationRules.find((rule) => /sla|production|outage/i.test(rule.triggerLabel))?.targetQueue,
+      requiresHumanReview: true,
+    });
+  }
+  const renewalEvidence = interaction.segments.filter((seg) => /\\b(renewal|renew|churn|cancel|switch vendor|vendor replacement|reconsider|warna.*risk|risk.*renewal)\\b/i.test(seg.redactedText));
+  const churnRule = tenantConfig.escalationRules.find((rule) => /renewal|churn|vendor replacement/i.test(rule.triggerLabel));
+  if (renewalEvidence.length > 0 && churnRule) {
+    identifiedRisks.push({
+      riskId: `risk_renewal_${interaction.interactionId}`,
+      riskType: 'renewal_churn_risk',
+      severity: 'high',
+      title: 'Customer renewal or retention risk',
+      description: `Customer language indicates renewal or vendor-replacement risk. Route to ${churnRule.targetQueue}.`,
+      evidenceIds: renewalEvidence.map((seg) => `EV-${seg.segmentId.toUpperCase()}`),
+      targetQueue: churnRule.targetQueue,
+      requiresHumanReview: churnRule.requiresApproval,
+    });
+  }
+  const urgentEvidence = interaction.segments.filter((seg) => /\\b(urgent|immediately|asap|today eod|production outage|240 engineers blocked)\\b/i.test(seg.redactedText));
+  if (classification.urgency === 'urgent' && urgentEvidence.length > 0 && !policyEvaluation.slaBreachedConfirmed) {
+    identifiedRisks.push({
+      riskId: `risk_urgent_${interaction.interactionId}`,
+      riskType: 'urgent_incident',
+      severity: 'high',
+      title: 'Urgent operational incident',
+      description: 'The transcript contains urgent customer-impact language and requires a human operational review.',
+      evidenceIds: urgentEvidence.map((seg) => `EV-${seg.segmentId.toUpperCase()}`),
+      requiresHumanReview: true,
+    });
+  }
+
   const hasUnresolvedConflict = policyEvaluation.conflicts.some(
     (c) => c.resolutionStatus === 'unresolved_requires_human_review'
   );
@@ -688,6 +743,8 @@ export async function runPostInteractionAnalysis(params: {
     hasUnresolvedConflict ||
     hasAnyPolicyConflict ||
     policyEvaluation.policyGapDetected ||
+    policyEvaluation.requiresHumanReview ||
+    (identifiedRisks ?? []).some((risk) => risk.requiresHumanReview && (risk.severity === 'high' || risk.severity === 'critical')) ||
     classification.isAmbiguousCategory ||
     classification.humanReviewRequired ||
     multilingual.lowConfidenceSegments.length > 0;
@@ -1085,6 +1142,7 @@ export async function runPostInteractionAnalysis(params: {
     issueCategory: classification.issueCategory,
     isAmbiguousCategory: classification.isAmbiguousCategory,
     humanReviewRequired: requiresHumanTriage,
+    identifiedRisks: identifiedRisks ?? [],
     extractedFacts: evidenceCheck.verifiedFacts,
     commitments,
     observableSignals,
