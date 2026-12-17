@@ -26,9 +26,9 @@ The pack is a curated data asset. It is not yet wired into a one-click seed/impo
 
 ## Still open — must not be marked released yet
 
-1. Execute a build, typecheck, unit suite, Firestore rules suite, and browser smoke tests on this exact branch/PR head. GitHub CI evidence has not yet been observed.
-2. Turn the JSON acceptance cases into executable regression tests; include action-specific evidence and risk assertions.
-3. Add actual English translation/normalization for Telugu, Hindi, Tamil, Kannada, Malayalam and code-mixed transcript segments while retaining original text and redacted text. The existing language detector alone does not supply translations.
+1. **Automated CI passed** on commit `f76e007d0ffa0af1f565e778b406c36eb5f536c5`: TypeScript typecheck, 9 Vitest suites / 48 tests, Firestore rules lint, and production build. This does not substitute for hosted browser/UAT acceptance.
+2. Expand executable regression coverage to the full JSON acceptance matrix; the current executable suite adds SLA escalation, risk extraction, deadline ownership, action evidence distinction, and restricted-action rule alignment.
+3. **English translation generation is implemented** for non-English and code-mixed segments via configured Gemini model, retaining original/redacted text. Live credential-backed translation quality acceptance across Telugu, Hindi, Tamil, Kannada, Malayalam remains open.
 4. Migrate `CiRepository`, tenant memberships, handoffs and webhook replay state from process memory to durable tenant-scoped storage. Confirm secret management and tenant isolation before enabling persistence.
 5. Verify the Firestore rules test harness and run the restricted-action rules against the persisted schema. Rules changes in this branch are not deployed to Firebase.
 6. Add the showcase pack to an app import/seed workflow, with a resettable, isolated workspace and no accidental writes to a live customer environment.
