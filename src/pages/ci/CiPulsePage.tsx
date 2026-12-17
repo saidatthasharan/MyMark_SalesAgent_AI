@@ -96,7 +96,7 @@ export function CiPulsePage() {
         <MetricTile
           label="Missed commitments"
           value={pulse.missedCommitmentsCount}
-          subtext={`${pulse.policyGapCount} conversation${pulse.policyGapCount === 1 ? '' : 's'} had missing business rules`}
+          subtext="Confirmed missed customer or team deadlines and service commitments"
           tone={pulse.missedCommitmentsCount > 0 ? 'warn' : 'ok'}
         />
       </div>
