@@ -1,45 +1,37 @@
-# Conversation Intelligence — Phase 0 Remediation Status
+# Conversation Intelligence — Controlled Pilot Remediation Status
 
 ## Release intent
 
-Close the immediate correctness and trust defects before expanding integrations. Keep CRM and ResolveIQ live production API/OAuth work deferred until contracts and credentials are supplied. Preserve legacy Sales Agent and MCI modules while remediation proceeds.
+Target release path: **internal demo / controlled pilot**. Public GA is not authorized by this status document. Keep live MyMark CRM and ResolveIQ production API/OAuth deferred until integration contracts, credentials, and security approval are supplied.
 
-## Changes implemented on this branch
+## Recent main-branch progress
 
-- Confirmed SLA breaches now produce a first-class compliance outcome and require human review. The Business Rules table renders an SLA breach outcome rather than marking the interaction as followed.
-- Added an evidence-backed `IdentifiedRisk` model to analysis output. The analysis engine now evaluates configured escalation rules for verified SLA breaches and renewal/retention risk, and uses high/critical risks to trigger human review.
-- Separated customer-requested deadlines from customer promises. A customer request for a deadline is represented as a company obligation requested by the customer; a customer's own promise to provide a document remains customer-owned.
-- Proposed actions select causal evidence by action purpose (review queue, internal brief, CRM activity, ResolveIQ handoff, CRM case, and triage/routing), instead of attaching the same first five citations indiscriminately.
-- Review-count helper includes both review-required and ready-for-review states so dashboard and row status semantics align.
-- Customer Pulse missed-commitments subtext describes missed deadlines/service commitments instead of policy gaps.
-- Sandbox Preview state is restored after browser reload and cleared when a Firebase user signs in or the user explicitly exits.
-- Webhook connector status depends on a configured signing secret; no configured state is presented as connected, and the notes distinguish configuration from provider delivery verification.
-- Gemini model IDs are centrally configurable through deployment environment settings. Primary/fallback empty responses and failures emit structured model-router logs.
-- Firestore restricted-action rules now align with the domain model: approval state `blocked`, persisted action status `blocked_restricted`; restricted records cannot be elevated to an executable state by an update.
+- Tenant workspace persistence mutation lifecycle was merged to `main` in PR #4, commit `7fcf0b7fe95492431e094678927b23ab21507a1f`.
+- Main CI run #50 for that commit completed successfully: https://github.com/saidatthasharan/MyMark_SalesAgent_AI/actions/runs/50020171805
+- The filesystem repository adapter includes tenant-hashed file names, atomic snapshot replacement, lazy hydration, and nested mutation tracking; tests cover recovery, tenant isolation, and mutations.
+- This is a local filesystem persistence step, not a managed/shared database implementation.
 
-## Showcase and evaluation assets
+## Remaining pilot blockers / evidence gates
 
-- `demo/ci-showcase-pack.json`: eight coherent customer operations scenarios across SaaS, procurement, healthcare, logistics, financial services, onboarding, customer feedback, and identity review.
-- `tests/fixtures/ci-phase0-regression-cases.json`: thirteen acceptance cases covering the Phase 0 concerns and Phase 1 durability gates.
-
-The pack is wired to a one-click Overview action and the sandbox-only `POST /demo/showcase-pack` endpoint. Loading is restricted to the MyMark sandbox tenant and tenant admins/operations managers. The route analyses all eight records, is idempotent on repeat load, and is covered by an end-to-end test. A pack-specific reset control is still not present; the existing sandbox workspace reset clears the broader workspace.
-
-## Still open — must not be marked released yet
-
-1. **Automated CI passed** on commit `fb97fb505424365e6e357b2fbade1a360d16210d`: TypeScript typecheck, 9 Vitest suites / 49 tests, Firestore rules lint, and production build. The new showcase-pack end-to-end test passed. This does not substitute for hosted browser/UAT acceptance.
-2. Expand executable regression coverage to the full JSON acceptance matrix; the current executable suite adds SLA escalation, risk extraction, deadline ownership, action evidence distinction, and restricted-action rule alignment.
-3. **English translation generation is implemented** for non-English and code-mixed segments via configured Gemini model, retaining original/redacted text. Live credential-backed translation quality acceptance across Telugu, Hindi, Tamil, Kannada, Malayalam remains open.
-4. Migrate `CiRepository`, tenant memberships, handoffs and webhook replay state from process memory to durable tenant-scoped storage. Confirm secret management and tenant isolation before enabling persistence.
-5. Verify the Firestore rules test harness against the Firebase emulator and run the restricted-action rules against the persisted schema. The current CI includes static rules lint and file-invariant tests; rules changes in this branch are not deployed to Firebase.
-6. Add a pack-specific reset control or documented clean-room reset procedure. The import itself is already sandbox-tenant-only and idempotent.
+1. **Hosting fit for persistence:** prove the chosen host has persistent disk and single-instance semantics suitable for the filesystem adapter, or replace it with a managed tenant-scoped store. Serverless ephemeral filesystem and multi-instance deployment are not acceptable for relying on this adapter.
+2. **Distributed protections:** move rate limiting and webhook replay protection from process memory to shared storage before multi-instance operation.
+3. **Firebase rules:** run Firestore rules against the emulator in Java-enabled CI; review and explicitly deploy rules before relying on a Firebase data path.
+4. **Hosted end-to-end QA:** test auth, sandbox journey, tenant boundary rejection, API errors, persistence restart/recovery, deletion, and action governance against the release candidate host.
+5. **Sensitive-data validation:** prove OTP/PIN and other sensitive-data redaction in model input and application logs; use only demo/non-sensitive pilot records.
+6. **Language quality acceptance:** record human review for English. Native-speaker acceptance across Telugu, Hindi, Tamil, Kannada, and Malayalam is open; either complete reviews or exclude unsupported languages from pilot scope.
+7. **Demo pack clean-room reset:** add a pack-specific reset or document/test a repeatable clean-room reset procedure.
+8. **Operational readiness:** document invite-only pilot access, monitoring, incident owner, pilot notice, backup/recovery assumptions, and rollback commit/deploy.
+9. **Release artifacts:** reconcile product name/version and deployment instructions across README, deployment/security docs, and release metadata; create release tag only after gates are evidenced.
 
 ## Deferred by design
 
 - Live MyMark CRM production API/OAuth.
 - Live MyMark ResolveIQ production API/OAuth.
-- Removal of legacy Sales Agent / MCI modules.
-- Multi-region Redis and analytics warehousing.
+- Public signup and public GA.
+- Real financial approvals, payments, refunds, or binding legal actions.
+- Production customer PII during pilot.
+- Multi-instance scale-out until shared persistence and distributed controls are implemented.
 
-## Release gate
+## Gate decision
 
-This branch is remediation work in review. Do not describe it as production-ready until the open items above are closed and test evidence is attached to the release.
+CI green is necessary but insufficient. Do not mark the controlled pilot released until the hosted acceptance evidence and named human sign-offs are attached to the release. Do not describe the current filesystem persistence implementation as production-grade or multi-instance durable.
