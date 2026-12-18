@@ -1,7 +1,11 @@
 import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  ArrowRight,
+  AudioLines,
+  BrainCircuit,
   BookOpen,
+  Sparkles,
   ClipboardCheck,
   FileSearch,
   FlaskConical,
@@ -136,62 +140,55 @@ export default function App() {
   // Unauthenticated Entry Gate (Firebase Auth + Explicit Sandbox Preview)
   if (!isAuthenticated) {
     return (
-      <div className="min-h-screen bg-slate-50 flex flex-col justify-between">
-        <main className="flex-1 flex items-center justify-center p-6">
-          <div className="w-full max-w-xl bg-white border border-slate-200 rounded-lg p-8 space-y-6">
-            <div className="space-y-2">
-              <p className="text-xs font-medium text-blue-700">MyMark Business Suite</p>
-              <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-                MyMark Conversation Intelligence
-              </h1>
-              <p className="text-sm text-slate-600 leading-relaxed">
-                Turn customer conversations into evidence-backed insights and clear next steps for
-                your teams.
-              </p>
-            </div>
+      <div className="mm-entry min-h-screen">
+        <div className="mm-entry-glow mm-entry-glow-one" aria-hidden="true" />
+        <div className="mm-entry-glow mm-entry-glow-two" aria-hidden="true" />
+        <header className="mm-entry-nav">
+          <a className="mm-brand" href="#" aria-label="MyMark home">
+            <span className="mm-brand-mark"><AudioLines className="w-5 h-5" /></span>
+            <span className="mm-brand-word">MyMark<span className="mm-brand-dot">.</span></span>
+          </a>
+          <div className="mm-entry-nav-note"><span className="mm-live-dot" /> AI-powered customer intelligence</div>
+        </header>
 
-            <div className="border-t border-slate-200/80 pt-5 space-y-2.5 text-xs text-slate-600 leading-relaxed">
-              <p className="font-semibold text-slate-900">How it works with your business systems</p>
-              <p>
-                • Analyses completed calls, meetings, emails and support chats to highlight
-                customer concerns, commitments and recommended follow-ups.
-              </p>
-              <p>
-                • Connects with <span className="font-medium text-slate-800">MyMark CRM</span> for
-                customer records and{' '}
-                <span className="font-medium text-slate-800">MyMark ResolveIQ</span> for issue
-                resolution — without replacing either system.
-              </p>
-            </div>
-
-            {error && <Banner tone="error" title="Sign-in issue" message={error} />}
-
-            <div className="flex flex-col sm:flex-row gap-3 pt-1">
-              <Button
-                variant="primary"
-                size="md"
-                className="flex-1"
-                onClick={() => void signInWithGoogle()}
-              >
-                <ShieldCheck className="w-4 h-4" />
-                Sign in with Google
-              </Button>
-              <Button
-                variant="secondary"
-                size="md"
-                className="flex-1"
-                onClick={enterSandboxPreview}
-              >
-                Try Sandbox Preview
-              </Button>
-            </div>
-
-            <p className="text-[11px] text-slate-500 leading-relaxed">
-              Sandbox Preview uses a safe, isolated practice workspace so you can explore every
-              feature without affecting live customer records.
+        <main className="mm-entry-main">
+          <section className="mm-entry-copy">
+            <div className="mm-eyebrow"><Sparkles className="w-3.5 h-3.5" /> CONVERSATION INTELLIGENCE</div>
+            <h1>Every conversation.<br /><span>More intelligent.</span></h1>
+            <p className="mm-entry-lede">
+              Turn customer calls, meetings and messages into the clarity your team needs to move forward—with evidence behind every insight.
             </p>
-          </div>
+            <div className="mm-entry-benefits">
+              <div><span className="mm-benefit-icon"><BrainCircuit className="w-4 h-4" /></span><span><strong>Understand the signal.</strong><small>Surface sentiment, risks, commitments and customer intent.</small></span></div>
+              <div><span className="mm-benefit-icon"><ShieldCheck className="w-4 h-4" /></span><span><strong>Trust the evidence.</strong><small>Trace insights back to the conversation—not just a score.</small></span></div>
+              <div><span className="mm-benefit-icon"><ArrowRight className="w-4 h-4" /></span><span><strong>Make the next move.</strong><small>Turn insight into structured follow-ups for your team.</small></span></div>
+            </div>
+            <div className="mm-entry-proof"><span className="mm-proof-line" /> Built for teams that care about customer outcomes</div>
+          </section>
+
+          <section className="mm-auth-card" aria-label="Sign in to MyMark">
+            <div className="mm-auth-card-top">
+              <div className="mm-auth-icon"><AudioLines className="w-6 h-6" /></div>
+              <span className="mm-auth-kicker">YOUR INTELLIGENCE WORKSPACE</span>
+              <h2>Welcome to MyMark</h2>
+              <p>Sign in to your workspace or explore the sandbox.</p>
+            </div>
+            {error && <Banner tone="error" title="Sign-in issue" message={error} />}
+            <div className="mm-auth-actions">
+              <Button variant="primary" size="md" className="mm-auth-primary w-full" onClick={() => void signInWithGoogle()}>
+                <ShieldCheck className="w-4 h-4" /> Continue with Google <ArrowRight className="w-4 h-4 ml-auto" />
+              </Button>
+              <Button variant="secondary" size="md" className="mm-auth-secondary w-full" onClick={enterSandboxPreview}>
+                Explore Sandbox Preview
+              </Button>
+            </div>
+            <div className="mm-auth-divider"><span>SAFE TO EXPLORE</span></div>
+            <div className="mm-auth-assurance"><ShieldCheck className="w-4 h-4" /><span>Sandbox uses an isolated practice workspace. No live customer records are affected.</span></div>
+            <div className="mm-auth-foot">By continuing, you’ll enter the MyMark Conversation Intelligence experience.</div>
+          </section>
         </main>
+
+        <footer className="mm-entry-footer"><span>© MyMark Business Suite</span><span>Intelligence with accountability.</span></footer>
       </div>
     );
   }
@@ -229,9 +226,10 @@ export default function App() {
   return (
     <div className="min-h-screen bg-slate-50 flex">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-[#0F172A] text-slate-100 border-r border-slate-800 sticky top-0 h-screen">
-        <div className="px-5 py-5 border-b border-slate-800/90">
-          <p className="text-[11px] font-medium text-blue-400 tracking-wide">MyMark</p>
+      <aside className="mm-sidebar hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-[#0F172A] text-slate-100 border-r border-slate-800 sticky top-0 h-screen">
+        <div className="mm-sidebar-brand px-5 py-5 border-b border-slate-800/90">
+          <div className="mm-sidebar-logo"><AudioLines className="w-4 h-4" /><span>MyMark<span className="mm-brand-dot">.</span></span></div>
+          <p className="text-[11px] font-medium text-blue-400 tracking-wide mt-3">WORKSPACE</p>
           <p className="text-sm font-bold text-white tracking-tight mt-0.5 leading-snug">
             Conversation Intelligence
           </p>
@@ -256,7 +254,7 @@ export default function App() {
                 key={item.key}
                 type="button"
                 onClick={() => setActiveModule(item.key)}
-                className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                className={`mm-nav-item w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
                   isActive
                     ? 'bg-slate-800 text-white'
                     : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
@@ -354,7 +352,7 @@ export default function App() {
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 sm:px-6 py-3.5 flex items-center justify-between gap-4">
+        <header className="mm-topbar sticky top-0 z-30 bg-white border-b border-slate-200 px-4 sm:px-6 py-3.5 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -392,7 +390,7 @@ export default function App() {
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-7 max-w-[1440px] w-full mx-auto space-y-5">
+        <main className="mm-content flex-1 p-4 sm:p-6 lg:p-7 max-w-[1440px] w-full mx-auto space-y-5">
           {error && (
             <Banner
               tone="error"
